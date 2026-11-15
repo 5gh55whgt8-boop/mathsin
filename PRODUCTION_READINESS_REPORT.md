@@ -2,6 +2,10 @@
 
 Audit began 14 November 2026; completed 15 November 2026 (Asia/Calcutta).
 
+**Live integration incident, 15 November:** the user reproduced a DOCX import that lost Venn diagrams and equation objects. The deployed API still exposes the old health response; the Git branch's old DOCX route uses mammoth.extractRawText, matching the screenshot's fallback warning. Local code/build verification did not establish live deployment. The connected application is **NOT READY for diagram-preserving document review** until the updated backend is published and deployed, and the original question-bank DOCX is re-imported and checked. The user's original DOCX has not yet been supplied here.
+
+Added authenticated /api/scans/capabilities (visualDocumentVersion: 2), a mobile pre-upload compatibility check, validation that imported documents contain preserved pages, and an incomplete-import notice/export guard for old DOCX/PDF scans. These prevent silent text-only success; they do not substitute for deploying the rendering pipeline. After deployment, /health must return features.visualDocuments: 2. Manual Render deployment builds a repository commit, not this working directory.
+
 Local-build workflow update: at the user's request, local release builds again use the existing project debug keystore for installable test APKs. Run the original Gradle assembleRelease command; output is app-release.apk. EAS login is optional and is not required for this workflow. The unsigned-artifact and removed-debug-signing findings below describe the earlier audit state, superseded by this testing-workflow change. Store distribution still requires the application's private release key.
 
 **Outcome: READY FOR STAGING TESTING.** The code changes are implemented in the existing repository. This is not a production deployment or a claim that every device and document has been tested.

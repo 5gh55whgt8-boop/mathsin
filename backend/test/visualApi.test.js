@@ -62,6 +62,7 @@ test('HTTP import/store/reconnect/authenticated preview/edited reconstruction/or
     const token = user => jwt.sign({ sub: String(user._id) }, env.jwtSecret, { expiresIn: '10m' });
     const request = (route, options = {}, user = owner) => fetchHttp(`${base}${route}`, { ...options, headers: { ...(user ? { Authorization: `Bearer ${token(user)}` } : {}), ...options.headers } });
     assert.equal((await request('/health')).status, 200);
+    assert.equal((await (await request('/health')).json()).features.visualDocuments, 2);
     assert.deepEqual(await (await request('/api/scans/capabilities')).json(), { visualDocumentVersion: 2 });
     assert.equal((await request('/api/scans/capabilities', {}, null)).status, 401);
     const source = await sourcePdf();

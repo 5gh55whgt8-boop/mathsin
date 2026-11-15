@@ -46,6 +46,7 @@ app.get('/health', (req, res) => {
   res.json({
     ok: true,
     app: env.appName,
+    features: { visualDocuments: 2 },
     env: env.nodeEnv,
     time: new Date().toISOString()
   });
