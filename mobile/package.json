@@ -3,6 +3,8 @@
   "version": "4.1.1",
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
+    "sync:android-branding": "node scripts/sync-android-branding.cjs",
+    "test": "node --test test/*.test.mjs",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
@@ -15,19 +17,20 @@
     "@react-navigation/native": "^7.1.17",
     "@react-navigation/native-stack": "^7.3.25",
     "axios": "^1.11.0",
-    "expo": "~57.0.20",
+    "expo": "~57.0.33",
     "expo-camera": "~57.0.6",
     "expo-clipboard": "~57.0.2",
-    "expo-dev-client": "~57.0.20",
+    "expo-dev-client": "~57.0.21",
     "expo-document-picker": "~57.0.3",
     "expo-file-system": "~57.0.7",
     "expo-font": "~57.0.3",
     "expo-haptics": "~57.0.2",
     "expo-image": "~57.0.5",
-    "expo-image-picker": "~57.0.20",
+    "expo-image-picker": "~57.0.21",
     "expo-linear-gradient": "~57.0.1",
-    "expo-sharing": "~57.0.24",
-    "expo-splash-screen": "~57.0.8",
+    "expo-secure-store": "~57.0.4",
+    "expo-sharing": "~57.0.26",
+    "expo-splash-screen": "~57.0.11",
     "expo-status-bar": "~57.0.1",
     "katex": "^0.19.1",
     "react": "19.2.3",
@@ -47,5 +50,10 @@
     "enableCodeHighlight": false,
     "enableMath": true,
     "enableVideo": false
+  },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.1"
+    }
   }
 }

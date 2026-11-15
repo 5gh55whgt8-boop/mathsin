@@ -1,3 +1,4 @@
+import Skeleton from '../components/Skeleton';
 import React, { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -77,17 +78,19 @@ function RecentScanCard({ scan, onPress }) {
 export default function HomeScreen({ navigation }) {
   const { user } = useAuth();
   const [recentScans, setRecentScans] = useState([]);
+  const [recentLoading, setRecentLoading] = useState(true);
   const [recentError, setRecentError] = useState('');
   const firstName = user?.name?.trim()?.split(/\s+/)[0] || 'there';
 
   const loadRecentScans = useCallback(async () => {
     try {
+      setRecentLoading(true);
       setRecentError('');
       const { data } = await api.get('/scans', { params: { limit: 5 } });
       setRecentScans(Array.isArray(data.items) ? data.items.slice(0, 5) : []);
     } catch (error) {
       setRecentError(describeApiFailure(error, 'Recent scans'));
-    }
+    } finally { setRecentLoading(false); }
   }, []);
 
   useFocusEffect(useCallback(() => {
@@ -230,9 +233,9 @@ export default function HomeScreen({ navigation }) {
         />
         {recentError ? (
           <Card tone="warning">
-            <AppText variant="bodyStrong" color="warning">{recentError}</AppText>
+            <AppText variant="bodyStrong" color="warning">{recentError}</AppText><Button title="Retry" onPress={loadRecentScans} variant="secondary" />
           </Card>
-        ) : recentScans.length ? (
+        ) : recentLoading ? <Skeleton lines={3} height={64} label="Loading recent scans" /> : recentScans.length ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}

@@ -1,11 +1,12 @@
+
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import axios from 'axios';
 import './styles/app.css';
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
-  timeout: 120000,
+  baseURL: import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:5000/api'),
+  timeout: 600000,
 });
 
 api.interceptors.request.use(config => {
@@ -52,15 +53,24 @@ function Logo({ light = false }) {
 
 function Button({ children, icon, variant = 'primary', loading, className = '', ...props }) {
   return (
-    <button className={`button button--${variant} ${className}`} disabled={loading || props.disabled} {...props}>
+    <button className={`button button--${variant} ${className}`} {...props} aria-busy={Boolean(loading)} disabled={loading || props.disabled}>
       {loading ? <span className="spinner" /> : icon ? <Icon name={icon} /> : null}
       <span>{children}</span>
     </button>
   );
 }
 
+function Skeleton({ lines = 3, label = 'Loading content' }) {
+  return <div className="skeleton-group" role="status" aria-label={label} aria-busy="true">{Array.from({ length: lines }, (_, i) => <span className="skeleton" key={i} />)}</div>;
+}
+
 function Badge({ children, tone = 'indigo' }) {
   return <span className={`badge badge--${tone}`}>{children}</span>;
+}
+
+function recognizedText(scan, tab) {
+  return [scan?.[tab], scan?.plainText, scan?.markdown, scan?.latex]
+    .find(value => typeof value === 'string' && value.trim()) || '';
 }
 
 function AuthView({ email, password, busy, error, setEmail, setPassword, onSubmit }) {
@@ -183,11 +193,12 @@ function Dashboard({ user, stats, onNewScan }) {
 
 function BillingPanel({ billing, onSubscribe, loading, onTicket }) {
   const trial = billing?.trial;
+  const [sending, setSending] = useState(false);
   const [subject, setSubject] = useState(''); const [message, setMessage] = useState('');
   return <div className="dashboard page-enter">
     <section className="dashboard-hero"><div><Badge tone="aqua">MATHLENS PRO</Badge><h1>Keep scanning without limits.</h1><p>{trial?.expired ? 'Your free trial has ended.' : `${trial?.scansRemaining ?? 3} free scans remaining.`}</p><Button icon="sparkle" loading={loading} onClick={onSubscribe}>Subscribe with Razorpay</Button></div><div className="hero-equation"><small>MONTHLY ACCESS</small><strong>₹{((billing?.price?.amount || 29900) / 100).toFixed(0)}</strong><span>Unlimited scans & AI tools</span></div></section>
     <section className="panel"><div className="panel-heading"><div><h2>Plan status</h2><p>Secure payments are processed by Razorpay.</p></div><Badge tone={billing?.subscription?.status === 'active' ? 'green' : 'amber'}>{billing?.subscription?.status || 'trialing'}</Badge></div><p className="empty-copy">Free trial: {trial?.scansUsed ?? 0} of {trial?.scanLimit ?? 3} scans used. {trial?.expiresAt ? `Valid until ${new Date(trial.expiresAt).toLocaleDateString()}.` : ''}</p></section>
-    <section className="panel"><div className="panel-heading"><div><h2>Need help?</h2><p>Send a support ticket to the MathLens team.</p></div></div><form className="support-form" onSubmit={async e => { e.preventDefault(); await onTicket(subject, message); setSubject(''); setMessage(''); }}><input required value={subject} onChange={e => setSubject(e.target.value)} placeholder="Subject"/><textarea required value={message} onChange={e => setMessage(e.target.value)} placeholder="Describe your query"/><Button type="submit">Send ticket</Button></form></section>
+    <section className="panel"><div className="panel-heading"><div><h2>Need help?</h2><p>Send a support ticket to the MathLens team.</p></div></div><form className="support-form" onSubmit={async e => { e.preventDefault(); if (sending) return; setSending(true); try { if (await onTicket(subject, message)) { setSubject(''); setMessage(''); } } finally { setSending(false); } }}><input required value={subject} onChange={e => setSubject(e.target.value)} aria-label="Support subject" maxLength={200} placeholder="Subject"/><textarea required value={message} onChange={e => setMessage(e.target.value)} aria-label="Support message" maxLength={10000} placeholder="Describe your query"/><Button type="submit" loading={sending}>Send ticket</Button></form></section>
   </div>;
 }
 
@@ -197,12 +208,36 @@ function AdminPanel({ admin, tickets, onExtend, onTicket }) {
   return <div className="dashboard page-enter"><div className="section-heading"><div><Badge tone="aqua">ADMIN PANEL</Badge><h1>Billing & support control</h1><p>Manage trials, subscriptions and customer tickets.</p></div></div><section className="stat-grid"><StatCard label="Total users" value={admin.summary.totalUsers} icon="grid" tone="indigo"/><StatCard label="Active trials" value={admin.summary.trialUsers} icon="scan" tone="aqua"/><StatCard label="Paid users" value={admin.summary.paidUsers} icon="check" tone="amber"/><StatCard label="Open tickets" value={admin.summary.openTickets} icon="file" tone="indigo"/></section><section className="panel admin-table"><div className="panel-heading"><div><h2>Customers</h2><p>Trial, expired and paid account status.</p></div><label>Extend by <select value={days} onChange={e => setDays(Number(e.target.value))}><option value="7">7 days</option><option value="15">15 days</option><option value="30">30 days</option></select></label></div><div className="table-scroll"><table><thead><tr><th>User</th><th>Status</th><th>Usage</th><th>Trial expiry</th><th /></tr></thead><tbody>{admin.users.map(customer => <tr key={customer.id}><td><strong>{customer.name}</strong><small>{customer.email}</small></td><td><Badge tone={customer.subscription?.status === 'active' ? 'green' : customer.trial?.expired ? 'amber' : 'aqua'}>{customer.subscription?.status === 'active' ? 'PAID' : customer.trial?.expired ? 'EXPIRED' : 'TRIAL'}</Badge></td><td>{customer.usage?.scans || 0}/{customer.trial?.scanLimit || 3}</td><td>{customer.trial?.expiresAt ? new Date(customer.trial.expiresAt).toLocaleDateString() : '—'}</td><td><Button variant="secondary" onClick={() => onExtend(customer.id, days)}>Extend trial</Button></td></tr>)}</tbody></table></div></section><section className="panel admin-table"><div className="panel-heading"><div><h2>Support tickets</h2><p>Respond to customer queries.</p></div></div>{tickets?.length ? tickets.map(ticket => <div className="ticket-row" key={ticket._id}><div><strong>{ticket.subject}</strong><small>{ticket.user?.email || 'Customer'} · {ticket.status}</small><p>{ticket.message}</p>{ticket.adminReply ? <p><strong>Reply:</strong> {ticket.adminReply}</p> : null}</div><Button variant="secondary" onClick={() => onTicket(ticket)}>Resolve</Button></div>) : <p className="empty-copy">No support tickets.</p>}</section></div>;
 }
 
+function VisualPages({ scan }) {
+  const [page, setPage] = useState(1);
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => { setPage(1); }, [scan._id]);
+  useEffect(() => {
+    let active = true, objectUrl;
+    const controller = new AbortController();
+    setUrl(''); setError('');
+    api.get('/scans/' + scan._id + '/visual/pages/' + page, { responseType: 'blob', signal: controller.signal })
+      .then(({ data }) => { if (active) { objectUrl = URL.createObjectURL(data); setUrl(objectUrl); } })
+      .catch(() => { if (active) setError('Could not load this document page.'); });
+    return () => { active = false; controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [scan._id, page, attempt]);
+  return <div className="visual-reader">
+    <p className="visual-reader-note">Original document pages. Edit the transcription in the other tabs; source graphics exclude OCR edits.</p>
+    <div className="page-navigation"><Button variant="secondary" disabled={page === 1} onClick={() => setPage(p => p - 1)}>Previous</Button><span aria-live="polite">Page {page} of {scan.visual.pageCount}</span><Button variant="secondary" disabled={page >= scan.visual.pageCount} onClick={() => setPage(p => p + 1)}>Next page</Button></div>
+    {error ? <div role="alert" className="notice notice--warning">{error}<Button variant="secondary" onClick={() => setAttempt(n => n + 1)}>Retry page</Button></div> : !url ? <Skeleton lines={6} label="Loading document page" /> : <figure className="visual-page"><img src={url} onError={() => setError('Could not display this page.')} alt={'Preserved original document page ' + page} /><figcaption>Source page {page}</figcaption></figure>}
+  </div>;
+}
+
 function DocumentWorkspace({
   selected,
   activeTab,
   setActiveTab,
   setSelected,
   saving,
+  dirty,
+  onEdit,
   onSave,
   onCopy,
   onExport,
@@ -213,7 +248,7 @@ function DocumentWorkspace({
   aiBusy,
   aiOutput,
 }) {
-  const tabs = [['markdown', 'Reconstructed'], ['latex', 'LaTeX'], ['plainText', 'Plain text']];
+  const tabs = [...(selected.visual?.pageCount ? [['visual', 'Visual']] : []), ['markdown', 'Markdown'], ['latex', 'LaTeX'], ['plainText', 'Text']];
   const tools = [
     ['solve', 'Solve step-by-step'],
     ['explain', 'Explain clearly'],
@@ -234,8 +269,8 @@ function DocumentWorkspace({
           <p>{selected.model ? `Recognized with ${selected.model}` : 'Recognized and ready to edit.'}</p>
         </div>
         <div className="summary-actions">
-          <Button variant="secondary" icon="copy" onClick={() => onCopy(selected[activeTab] || '')}>Copy</Button>
-          <Button icon="save" loading={saving} onClick={onSave}>Save changes</Button>
+          <Button variant="secondary" icon="copy" onClick={() => onCopy(recognizedText(selected, activeTab))}>Copy text</Button>
+          <Button icon="save" loading={saving} disabled={!dirty} onClick={onSave}>Save changes</Button>
         </div>
       </section>
 
@@ -245,19 +280,24 @@ function DocumentWorkspace({
         <article className="panel editor-panel">
           <div className="panel-heading">
             <div><h2>Recognized content</h2><p>Edit OCR details before solving or exporting.</p></div>
-            <Badge tone={saving ? 'slate' : 'green'}>{saving ? 'SAVING' : 'CLOUD SAVED'}</Badge>
+            <Badge tone={saving ? 'slate' : 'green'}>{saving ? 'SAVING' : dirty ? 'UNSAVED EDITS' : 'SAVED'}</Badge>
           </div>
           <div className="segmented" role="tablist">
             {tabs.map(([key, label]) => (
-              <button key={key} className={activeTab === key ? 'active' : ''} onClick={() => setActiveTab(key)}>{label}</button>
+              <button key={key} role="tab" aria-selected={activeTab === key} className={activeTab === key ? 'active' : ''} onClick={() => setActiveTab(key)}>{label}</button>
             ))}
           </div>
-          <textarea
-            className={activeTab === 'latex' ? 'monospace' : ''}
-            value={selected[activeTab] || ''}
-            onChange={event => setSelected({ ...selected, [activeTab]: event.target.value })}
-            aria-label={`${activeTab} content`}
-          />
+          {activeTab === 'visual' && selected.visual?.pageCount ? (
+            <VisualPages scan={selected} />
+          ) : (
+            <textarea
+              disabled={saving}
+              className={activeTab === 'latex' ? 'monospace' : ''}
+              value={selected[activeTab] || ''}
+              onChange={event => onEdit(activeTab, event.target.value)}
+              aria-label={`${activeTab} content`}
+            />
+          )}
         </article>
 
         <aside className="right-rail">
@@ -266,9 +306,14 @@ function DocumentWorkspace({
             <div className="export-actions">
               <button onClick={() => onExport('pdf')} disabled={Boolean(exporting)}>
                 <span className="file-icon file-icon--pdf"><Icon name="file" /></span>
-                <span><strong>PDF document</strong><small>Portable & print-ready</small></span>
+                <span><strong>Reconstructed PDF</strong><small>Saved transcription with associated diagrams</small></span>
                 {exporting === 'pdf' ? <span className="spinner spinner--dark" /> : <Icon name="download" />}
               </button>
+              {selected.visual?.pdfFileId && <button onClick={() => onExport('original-pdf')} disabled={Boolean(exporting)}>
+                <span className="file-icon file-icon--pdf"><Icon name="file" /></span>
+                <span><strong>Original layout PDF</strong><small>Source graphics and layout; excludes OCR edits</small></span>
+                <Icon name="download" />
+              </button>}
               <button onClick={() => onExport('docx')} disabled={Boolean(exporting)}>
                 <span className="file-icon file-icon--word"><Icon name="file" /></span>
                 <span><strong>Word document</strong><small>Editable DOCX format</small></span>
@@ -307,7 +352,7 @@ function DocumentWorkspace({
             </button>
           ))}
         </div>
-        {aiOutput ? (
+        {aiBusy ? <Skeleton lines={5} label="Preparing AI response" /> : aiOutput ? (
           <div className="ai-answer">
             <div><span className="icon-box icon-box--aqua"><Icon name="sparkle" /></span><div><strong>MathLens answer</strong><small>AI-generated • Review important work</small></div></div>
             <Button variant="dark" icon="copy" onClick={() => onCopy(aiOutput)}>Copy answer</Button>
@@ -320,10 +365,19 @@ function DocumentWorkspace({
 }
 
 function App() {
+  const [workspaceLoading, setWorkspaceLoading] = useState(true);
+  const [workspaceError, setWorkspaceError] = useState('');
+  const [adminError, setAdminError] = useState('');
+  const [adminLoading, setAdminLoading] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const pending = useRef({});
   const [user, setUser] = useState(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [items, setItems] = useState([]);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPages, setHistoryPages] = useState(1);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [stats, setStats] = useState(null);
   const [selected, setSelected] = useState(null);
   const [activeTab, setActiveTab] = useState('markdown');
@@ -345,31 +399,53 @@ function App() {
   const fileInput = useRef(null);
 
   useEffect(() => {
+    const id = api.interceptors.response.use(response => response, error => {
+      if (error.response?.status === 401 && error.config?.headers?.Authorization && !error.config.url?.startsWith('/auth/')) {
+        logout(); setAuthError('Your session expired. Please sign in again.');
+      }
+      return Promise.reject(error);
+    });
     const token = localStorage.getItem('token');
-    if (!token) return;
-    api.get('/auth/me')
-      .then(response => {
-        setUser(response.data.user);
-        return loadWorkspace();
-      })
-      .catch(() => localStorage.removeItem('token'));
+    if (token) api.get('/auth/me').then(({ data }) => { setUser(data.user); return loadWorkspace(data.user); })
+      .catch(error => { if (error.response?.status === 401) localStorage.removeItem('token'); setAuthError('Could not restore your session. Please sign in again.'); setWorkspaceLoading(false); });
+    else setWorkspaceLoading(false);
+    return () => api.interceptors.response.eject(id);
   }, []);
 
-  async function loadWorkspace() {
-    const [scanResponse, statsResponse] = await Promise.all([
-      api.get('/scans'),
-      api.get('/workspace/stats').catch(() => ({ data: null })),
-    ]);
-    setItems(scanResponse.data.items || []);
-    setStats(statsResponse.data);
-    const billingResponse = await api.get('/billing/status').catch(() => ({ data: null }));
-    setBilling(billingResponse.data);
-    if (user?.role === 'admin') await loadAdmin();
+  async function loadWorkspace(account = user) {
+    setWorkspaceLoading(true); setWorkspaceError('');
+    try {
+      const [scans, metrics, plan] = await Promise.all([api.get('/scans'), api.get('/workspace/stats'), api.get('/billing/status')]);
+      setItems(scans.data.items || []); setHistoryPage(1); setHistoryPages(scans.data.pages || 1); setStats(metrics.data); setBilling(plan.data);
+      if (account?.role === 'admin') await loadAdmin();
+    } catch (error) { setWorkspaceError(error.response?.data?.error || 'Could not refresh your workspace.'); }
+    finally { setWorkspaceLoading(false); }
   }
 
   async function loadAdmin() {
-    const [overview, ticketResponse] = await Promise.all([api.get('/workspace/admin/overview'), api.get('/workspace/tickets')]);
-    setAdmin(overview.data); setTickets(ticketResponse.data.tickets || []);
+    setAdminLoading(true); setAdminError('');
+    try {
+      const [overview, ticketResponse] = await Promise.all([api.get('/workspace/admin/overview'), api.get('/workspace/tickets')]);
+      setAdmin(overview.data); setTickets(ticketResponse.data.tickets || []);
+    } catch (error) { setAdminError(error.response?.data?.error || 'Could not load the admin dashboard.'); }
+    finally { setAdminLoading(false); }
+  }
+
+  useEffect(() => {
+    if (!user) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => loadHistory(1, false, controller.signal), 300);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [query]);
+
+  async function loadHistory(page = 1, append = false, signal) {
+    setHistoryLoading(true);
+    try {
+      const { data } = await api.get('/scans', { params: { page, search: query }, signal });
+      setItems(current => append ? [...current, ...data.items] : data.items);
+      setHistoryPage(page); setHistoryPages(data.pages || 1);
+    } catch (error) { if (!axios.isCancel(error)) setWorkspaceError('Could not load your scan library. Try again.'); }
+    finally { setHistoryLoading(false); }
   }
 
   function notify(message) {
@@ -385,9 +461,7 @@ function App() {
       const { data } = await api.post('/auth/login', { email: email.trim(), password });
       localStorage.setItem('token', data.token);
       setUser(data.user);
-      const [scanResponse, statsResponse, billingResponse] = await Promise.all([api.get('/scans'), api.get('/workspace/stats').catch(() => ({ data: null })), api.get('/billing/status').catch(() => ({ data: null }))]);
-      setItems(scanResponse.data.items || []); setStats(statsResponse.data); setBilling(billingResponse.data);
-      if (data.user.role === 'admin') await loadAdmin();
+      await loadWorkspace(data.user);
     } catch (error) {
       setAuthError(error.response?.data?.error || error.message || 'Unable to sign in.');
     } finally {
@@ -397,6 +471,7 @@ function App() {
 
   function logout() {
     localStorage.removeItem('token');
+    pending.current = {}; setDirty(false);
     setUser(null);
     setItems([]);
     setStats(null);
@@ -409,17 +484,19 @@ function App() {
       setPaymentLoading(true);
       const { data } = await api.post('/billing/orders');
       if (!window.Razorpay) { const script = document.createElement('script'); script.src = 'https://checkout.razorpay.com/v1/checkout.js'; document.body.appendChild(script); await new Promise((resolve, reject) => { script.onload = resolve; script.onerror = reject; }); }
-      const checkout = new window.Razorpay({ key: data.keyId, amount: data.order.amount, currency: data.order.currency, name: data.name, description: data.description, order_id: data.order.id, handler: async response => { await api.post('/billing/verify', response); await loadWorkspace(); notify('Payment verified — Pro access is active.'); }, theme: { color: '#4f46e5' } });
+      const checkout = new window.Razorpay({ key: data.keyId, amount: data.order.amount, currency: data.order.currency, name: data.name, description: data.description, order_id: data.order.id, handler: async response => { try { await api.post('/billing/verify', response); await loadWorkspace(); notify('Payment verified. Pro access is active.'); } catch { notify('Confirmation is pending. Refresh billing shortly or contact support.'); } }, theme: { color: '#4f46e5' } });
       checkout.open();
     } catch (error) { notify(error.response?.data?.error || 'Unable to start checkout.'); } finally { setPaymentLoading(false); }
   }
 
   async function extendTrial(userId, days) { try { await api.patch(`/workspace/admin/users/${userId}/trial`, { days }); await loadAdmin(); notify('Trial extended.'); } catch (error) { notify(error.response?.data?.error || 'Could not extend trial.'); } }
   async function resolveTicket(ticket) { const adminReply = window.prompt('Reply to customer (optional):', ticket.adminReply || ''); if (adminReply === null) return; try { await api.patch(`/workspace/admin/tickets/${ticket._id}`, { status: 'resolved', adminReply }); await loadAdmin(); notify('Ticket resolved.'); } catch { notify('Could not update ticket.'); } }
-  async function createTicket(subject, message) { try { await api.post('/workspace/tickets', { subject, message }); notify('Support ticket sent.'); } catch (error) { notify(error.response?.data?.error || 'Could not send ticket.'); } }
+  async function createTicket(subject, message) { try { await api.post('/workspace/tickets', { subject, message }); notify('Support ticket sent.'); return true; } catch (error) { notify(error.response?.data?.error || 'Could not send ticket.'); return false; } }
 
   async function upload() {
-    if (!file) return;
+    if (!file || busy) return;
+    if (file.size > 20 * 1024 * 1024) return notify('Choose a file smaller than 20 MB.');
+    if (dirty && !(await saveSelected())) return;
     try {
       setBusy(true);
       const formData = new FormData();
@@ -428,7 +505,7 @@ function App() {
       const { data } = await api.post(image ? '/scans/image' : '/scans/document', formData);
       setSelected(data.scan);
       setFile(null);
-      setActiveTab('markdown');
+      setActiveTab(data.scan.visual?.hasVisualContent ? 'visual' : 'markdown');
       setAiOutput('');
       await loadWorkspace();
       notify('Scan recognized successfully');
@@ -440,63 +517,54 @@ function App() {
   }
 
   async function saveSelected() {
-    if (!selected) return;
+    if (!selected || !Object.keys(pending.current).length) return true;
     try {
       setSaving(true);
-      const { data } = await api.patch(`/scans/${selected._id}`, { [activeTab]: selected[activeTab] || '' });
+      const { data } = await api.patch(`/scans/${selected._id}`, { ...pending.current });
       setSelected(current => ({ ...current, ...data.scan }));
       setItems(current => current.map(item => item._id === data.scan._id ? data.scan : item));
-      notify('Changes saved to the cloud');
+      pending.current = {}; setDirty(false);
+      notify('Changes saved to the cloud'); return true;
     } catch (error) {
-      notify(error.response?.data?.error || 'Could not save changes.');
+      notify(error.response?.data?.error || 'Could not save changes.'); return false;
     } finally {
       setSaving(false);
     }
   }
 
   async function copyText(text) {
-    await navigator.clipboard.writeText(text || '');
-    notify('Copied to clipboard');
+    try { await navigator.clipboard.writeText(text || ''); notify('Copied to clipboard'); } catch { notify('Copy is unavailable. Select the text to copy it.'); }
   }
 
   async function exportFile(format) {
-    if (!selected) return;
+    if (!selected || exporting) return;
     try {
       setExporting(format);
-      const response = await api.get(`/exports/${selected._id}/${format}`, { responseType: 'blob' });
-      const extension = format === 'docx' ? 'docx' : 'pdf';
-      const safeName = String(selected.title || 'scan').replace(/[^a-z0-9._-]+/gi, '_').slice(0, 80);
+      if (format !== 'original-pdf' && dirty && !(await saveSelected())) return;
+      const response = await api.get('/exports/' + selected._id + '/' + format, { responseType: 'blob' });
       const url = URL.createObjectURL(response.data);
       const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `${safeName}.${extension}`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      notify(`${extension.toUpperCase()} export ready`);
+      anchor.href = url; anchor.download = (selected.title || 'scan').replace(/[^a-z0-9._-]+/gi, '_').slice(0, 80) + '.' + (format === 'docx' ? 'docx' : 'pdf');
+      document.body.appendChild(anchor); anchor.click(); anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      notify('Export completed.');
     } catch (error) {
-      notify(error.response?.data?.error || 'Export failed.');
-    } finally {
-      setExporting('');
-    }
+      let message = 'Could not export this document. Please try again.';
+      if (error.response?.data instanceof Blob) {
+        try { message = JSON.parse(await error.response.data.text()).error || message; } catch {}
+      } else message = error.response?.data?.error || message;
+      notify(message);
+    } finally { setExporting(''); }
   }
 
   async function runAiAction(action) {
+    if (!selected || aiBusy) return;
     try {
-      setAiBusy(action);
-      setAiOutput('');
-      const { data } = await api.post('/ai/action', {
-        action,
-        content: selected.markdown || selected.plainText || selected.latex,
-        answer: action === 'check' ? answer : undefined,
-      });
+      setAiBusy(action); setAiOutput('');
+      const { data } = await api.post('/ai/action', { action, content: recognizedText(selected, activeTab), answer: action === 'check' ? answer : undefined });
       setAiOutput(data.text || 'No answer returned.');
-    } catch (error) {
-      notify(error.response?.data?.error || 'AI action failed.');
-    } finally {
-      setAiBusy('');
-    }
+    } catch (error) { notify(error.response?.data?.error || 'AI action failed. Please try again.'); }
+    finally { setAiBusy(''); }
   }
 
   const filteredItems = useMemo(() => {
@@ -533,17 +601,18 @@ function App() {
         </div>
 
         <div className="history-heading"><span>Scan history</span><Badge tone="slate">{items.length}</Badge></div>
-        <div className="sidebar-actions"><Button variant="secondary" onClick={() => { setSelected(null); setView('billing'); }}>Billing</Button>{user.role === 'admin' ? <Button variant="secondary" onClick={() => { setSelected(null); setView('admin'); loadAdmin(); }}>Admin panel</Button> : null}</div>
-        <div className="search-box"><Icon name="search" /><input placeholder="Search scans" value={query} onChange={event => setQuery(event.target.value)} /></div>
+        <div className="sidebar-actions"><Button variant="secondary" onClick={async () => { if (dirty && !(await saveSelected())) return; setSelected(null); setView('billing'); }}>Billing</Button>{user.role === 'admin' ? <Button variant="secondary" onClick={async () => { if (dirty && !(await saveSelected())) return; setSelected(null); setView('admin'); loadAdmin(); }}>Admin panel</Button> : null}</div>
+        <div className="search-box"><Icon name="search" /><input aria-label="Search scans" placeholder="Search scans" value={query} onChange={event => setQuery(event.target.value)} /></div>
         <nav className="history-list" aria-label="Scan history">
-          {filteredItems.length ? filteredItems.map(item => (
-            <button key={item._id} className={selected?._id === item._id ? 'active' : ''} onClick={() => { setSelected(item); setAiOutput(''); }}>
+          {workspaceLoading ? <Skeleton lines={4} label="Loading history" /> : filteredItems.length ? filteredItems.map(item => (
+            <button key={item._id} className={selected?._id === item._id ? 'active' : ''} onClick={async () => { if (dirty && !(await saveSelected())) return; setSelected(item); setActiveTab(item.visual?.hasVisualContent ? 'visual' : 'markdown'); setAiOutput(''); }}>
               <span className="history-icon"><Icon name={item.sourceType === 'image' ? 'scan' : 'file'} /></span>
               <span><strong>{item.title || 'Untitled scan'}</strong><small>{new Date(item.createdAt).toLocaleDateString()}</small></span>
               <Icon name="chevron" size={16} />
             </button>
           )) : <p className="sidebar-empty">No matching scans yet.</p>}
         </nav>
+        {historyPage < historyPages && <Button variant="secondary" loading={historyLoading} onClick={() => loadHistory(historyPage + 1, true)}>Load more scans</Button>}
 
         <footer className="profile-chip">
           <span>{(user.name || 'ML').split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}</span>
@@ -558,15 +627,19 @@ function App() {
             <span className="eyebrow">{selected ? 'SCAN RESULT' : 'WORKSPACE OVERVIEW'}</span>
             <strong>{selected?.title || 'MathLens dashboard'}</strong>
           </div>
-          <div className="topbar-status"><span /><small>Cloud sync active</small></div>
+          <div className="topbar-status"><span /><small>{workspaceLoading ? 'Refreshing?' : workspaceError ? 'Refresh needed' : 'Up to date'}</small></div>
         </header>
 
+        {workspaceError && <div className="notice notice--error" role="alert">{workspaceError}<Button onClick={() => loadWorkspace()} variant="secondary">Retry</Button></div>}
+        {adminError && view === 'admin' && <div className="notice notice--error" role="alert">{adminError}<Button onClick={loadAdmin} variant="secondary">Retry admin</Button></div>}
         {selected ? (
           <DocumentWorkspace
             selected={selected}
             activeTab={activeTab}
             setActiveTab={setActiveTab}
             setSelected={setSelected}
+            dirty={dirty}
+            onEdit={(field, value) => { pending.current = { ...pending.current, [field]: value, exportRepresentation: field }; setDirty(true); setSelected(current => ({ ...current, [field]: value })); }}
             saving={saving}
             onSave={saveSelected}
             onCopy={copyText}
@@ -578,12 +651,12 @@ function App() {
             aiBusy={aiBusy}
             aiOutput={aiOutput}
           />
-        ) : view === 'billing' ? <BillingPanel billing={billing} onSubscribe={subscribe} loading={paymentLoading} onTicket={createTicket} /> : view === 'admin' && user.role === 'admin' ? <AdminPanel admin={admin} tickets={tickets} onExtend={extendTrial} onTicket={resolveTicket} /> : (
+        ) : workspaceLoading ? <div className="dashboard"><Skeleton lines={5} label="Loading workspace" /></div> : view === 'billing' ? <BillingPanel billing={billing} onSubscribe={subscribe} loading={paymentLoading} onTicket={createTicket} /> : view === 'admin' && user.role === 'admin' ? (adminLoading ? <div className="dashboard"><Skeleton lines={6} label="Loading admin data" /></div> : admin ? <AdminPanel admin={admin} tickets={tickets} onExtend={extendTrial} onTicket={resolveTicket} /> : null) : (
           <Dashboard user={user} stats={stats} onNewScan={() => fileInput.current?.click()} />
         )}
       </main>
 
-      {toast ? <div className="toast"><Icon name="check" />{toast}</div> : null}
+      {toast ? <div className="toast" role="status" aria-live="polite"><Icon name="check" />{toast}</div> : null}
     </div>
   );
 }

@@ -52,7 +52,7 @@ function MainTabs() {
         tabBarStyle: [
           styles.tabBar,
           {
-            minHeight: 62 + insets.bottom,
+            height: 62 + insets.bottom,
             paddingBottom: Math.max(insets.bottom, 6),
           },
         ],

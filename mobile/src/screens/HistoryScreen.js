@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import Skeleton from '../components/Skeleton';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -14,6 +15,7 @@ import {
   AppText,
   Badge,
   Card,
+  Button,
   EmptyState,
   FeatureIcon,
   Input,
@@ -131,24 +133,29 @@ function LibraryCard({ item, onOpen }) {
 
 export default function HistoryScreen({ navigation }) {
   const [items, setItems] = useState([]);
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
-  const load = useCallback(async (refresh = false) => {
+  useEffect(() => { const timer = setTimeout(() => setDebouncedQuery(query), 300); return () => clearTimeout(timer); }, [query]);
+  const load = useCallback(async (refresh = false, nextPage = 1) => {
     try {
       refresh ? setRefreshing(true) : setLoading(true);
       setError('');
-      const response = await api.get('/scans');
-      setItems(response.data.items || []);
+      const response = await api.get('/scans', { params: { page: nextPage, search: debouncedQuery } });
+      setItems(current => nextPage === 1 ? response.data.items || [] : [...current, ...response.data.items]);
+      setPage(nextPage); setPages(response.data.pages || 1);
     } catch (loadError) {
       setError(loadError.response?.data?.error || 'Could not load scan library.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [debouncedQuery]);
 
   useFocusEffect(useCallback(() => {
     load();
@@ -167,6 +174,9 @@ export default function HistoryScreen({ navigation }) {
   return (
     <Screen>
       <FlatList
+        initialNumToRender={8}
+        windowSize={5}
+        maxToRenderPerBatch={8}
         data={filteredItems}
         keyExtractor={(item, index) => item._id || item.id || `scan-${item.createdAt || index}`}
         contentInsetAdjustmentBehavior="automatic"
@@ -196,14 +206,15 @@ export default function HistoryScreen({ navigation }) {
             />
             {error ? (
               <Card tone="warning">
-                <AppText variant="bodyStrong" color="warning" selectable>{error}</AppText>
+                <AppText variant="bodyStrong" color="warning" selectable>{error}</AppText><Button title="Retry" onPress={() => load()} variant="secondary" />
               </Card>
             ) : null}
           </View>
         )}
+        ListFooterComponent={page < pages ? <Button title="Load more scans" loading={loading} onPress={() => load(false, page + 1)} variant="secondary" /> : null}
         ListEmptyComponent={loading ? (
           <View style={styles.loader}>
-            <ActivityIndicator size="large" color={C.primary} />
+            <Skeleton lines={3} height={94} label="Loading scan library" />
             <Muted>Loading library records…</Muted>
           </View>
         ) : (

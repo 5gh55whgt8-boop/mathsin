@@ -7,6 +7,8 @@ const userSchema = new mongoose.Schema({
   passwordHash: { type: String, required: true },
   role: { type: String, enum: ['user', 'admin'], default: 'user' },
   plan: { type: String, enum: ['free', 'pro', 'institution'], default: 'free' },
+  creditedPaymentOrders: { type: [String], select: false },
+  scanReservations: { type: [{ id: String, expiresAt: Date }], select: false, default: [] },
   trial: {
     startedAt: { type: Date, default: Date.now },
     expiresAt: Date,

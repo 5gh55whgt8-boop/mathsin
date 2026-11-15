@@ -13,7 +13,7 @@
       ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/mathlens-mark.png",
-        "backgroundColor": "#071534"
+        "backgroundColor": "#FFFFFF"
       }
     },
     "ios": {
@@ -36,7 +36,7 @@
           "image": "./assets/mathlens-mark.png",
           "imageWidth": 220,
           "resizeMode": "contain",
-          "backgroundColor": "#F4F7FB"
+          "backgroundColor": "#FFFFFF"
         }
       ],
       "expo-dev-client",
@@ -47,7 +47,8 @@
           "barcodeScanning": false
         }
       ],
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-secure-store"
     ]
   }
 }

@@ -13,6 +13,15 @@ function tokenFor(user) {
 function safe(user) {
   return { id: user._id, name: user.name, email: user.email, emailVerified: user.emailVerified !== false, role: user.role, plan: user.plan, usage: user.usage, trial: user.trial, subscription: user.subscription };
 }
+router.use((req, res, next) => {
+  if (req.method !== 'POST') return next();
+  const { email, password, name } = req.body || {};
+  if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return res.status(400).json({ error: 'Enter a valid email address.' });
+  req.body.email = email.trim().toLowerCase();
+  if (password !== undefined && (typeof password !== 'string' || Buffer.byteLength(password) > 72)) return res.status(400).json({ error: 'Password must be at most 72 UTF-8 bytes.' });
+  if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 100)) return res.status(400).json({ error: 'Name must be between 1 and 100 characters.' });
+  next();
+});
 
 router.post('/register', async (req, res, next) => {
   try {

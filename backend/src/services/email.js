@@ -22,6 +22,7 @@ async function deliverCode(email, code) {
   }
   const response = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
+    signal: AbortSignal.timeout(20000),
     headers: { accept: 'application/json', 'api-key': env.brevoApiKey, 'content-type': 'application/json' },
     body: JSON.stringify({
       sender: senderDetails(), to: [{ email }], subject: 'Verify your MathLens AI account',
@@ -48,11 +49,9 @@ export async function sendVerificationCode(email) {
 
 export async function verifyCode(email, code) {
   const normalized = email.toLowerCase().trim();
-  const otp = await EmailOtp.findOne({ email: normalized, purpose: 'verification', expiresAt: { $gt: new Date() } }).sort({ createdAt: -1 });
-  if (!otp || otp.attempts >= 5 || otp.codeHash !== hashCode(normalized, String(code || '').trim())) {
-    if (otp) { otp.attempts += 1; await otp.save(); }
-    return false;
-  }
-  await otp.deleteOne();
-  return true;
+  const otp = await EmailOtp.findOneAndUpdate({ email: normalized, purpose: 'verification', expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } },
+    { $inc: { attempts: 1 } }, { new: true, sort: { createdAt: -1 } });
+  if (!otp || otp.codeHash !== hashCode(normalized, String(code || '').trim())) return false;
+  const consumed = await EmailOtp.deleteOne({ _id: otp._id });
+  return consumed.deletedCount === 1;
 }

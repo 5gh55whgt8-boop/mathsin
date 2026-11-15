@@ -1,3 +1,4 @@
+import Skeleton from '../components/Skeleton';
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -7,6 +8,7 @@ import {
   AppText,
   Badge,
   Card,
+  Button,
   FeatureIcon,
   Muted,
   Screen,
@@ -78,14 +80,14 @@ export default function WorkspaceScreen() {
 
         {!stats && !error ? (
           <Card style={styles.loadingCard}>
-            <ActivityIndicator color={C.primary} size="small" />
+            <Skeleton lines={4} height={44} label="Loading workspace statistics" />
             <Muted>Aggregating workspace statistics…</Muted>
           </Card>
         ) : null}
 
         {error ? (
           <Card tone="warning">
-            <AppText variant="bodyStrong" color="warning" selectable>{error}</AppText>
+            <AppText variant="bodyStrong" color="warning" selectable>{error}</AppText><Button title="Retry" onPress={load} variant="secondary" />
           </Card>
         ) : null}
 

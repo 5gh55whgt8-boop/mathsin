@@ -2,7 +2,7 @@ import fs from 'fs/promises';
 import { env } from '../config/env.js';
 import { parseJsonLoose } from '../utils/json.js';
 import { splitPdfIntoPages } from './pdfPages.js';
-import { ocrSchema, transcriptionRules, validateTranscript, validateReview, formatTranscript, mergePageResults, ocrError } from './ocrFormat.js';
+import { ocrSchema, transcriptionRules, visualRegionRules, validateTranscript, validateReview, formatTranscript, mergePageResults, ocrError } from './ocrFormat.js';
 
 export function readGeminiResponse(payload) {
   const candidate = payload?.candidates?.[0];
@@ -115,12 +115,6 @@ export function createAiService({ config = env, fetchImpl = globalThis.fetch, cl
       }
       if (response.ok) return { text: readGeminiResponse(payload), rawId: payload.responseId, model: candidate.model };
 
-      console.error('[ai] Gemini provider error:', JSON.stringify({
-        status: response.status,
-        model: candidate.model,
-        error: payload?.error || payload
-      }));
-
       const details = payload?.error?.details || [];
       const dailyQuota = details.some(detail => (detail.violations || []).some(violation => /perday|daily/i.test(violation.quotaId || '')));
       const transient = [408, 429, 500, 502, 503, 504].includes(response.status);
@@ -191,7 +185,7 @@ export function createAiService({ config = env, fetchImpl = globalThis.fetch, cl
   }
 
   async function transcribePage(media, originalName, signal) {
-    const prompt = `${transcriptionRules}\nSource filename: ${JSON.stringify(originalName)}. Page: ${media?.pageNumber || 1}.`;
+    const prompt = `${transcriptionRules}\n${visualRegionRules}\nSource filename: ${JSON.stringify(originalName)}. Page: ${media?.pageNumber || 1}.`;
     async function read(instructions, validate) {
       try { return await generate({ prompt: instructions, media, schema: ocrSchema, validate, signal }); }
       catch (error) {
@@ -218,10 +212,12 @@ export function createAiService({ config = env, fetchImpl = globalThis.fetch, cl
       );
       if (!canUsePlainFallback) throw error;
 
+      console.warn(`[ai] Structured OCR fallback: ${error.code}: ${error.message}`);
       const plain = await generate({
         prompt: `Extract every readable character from this image in source order.
 Return plain text only. Do not return JSON, Markdown, LaTeX delimiters, commentary, solutions, or guesses.
 Preserve mathematical symbols as readable Unicode where possible. Keep line breaks and question/option order.
+Describe every diagram at its source position as [Diagram description: ...], including labels and connections.
 If a character is genuinely unreadable, write [illegible].
 Source filename: ${JSON.stringify(originalName)}.`,
         media, signal

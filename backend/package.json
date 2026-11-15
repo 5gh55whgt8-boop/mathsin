@@ -7,7 +7,8 @@
     "node": ">=22.13.0"
   },
   "overrides": {
-    "qs": "^6.16.0"
+    "qs": "^6.16.1",
+    "katex": "^0.19.1"
   },
   "scripts": {
     "dev": "node --watch src/server.js",
@@ -20,20 +21,33 @@
     "cors": "^2.8.5",
     "docx": "latest",
     "dotenv": "^17.2.1",
-    "express": "^5.1.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.4",
+    "fontkit": "^3.0.0",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.2",
     "mammoth": "latest",
-    "mongoose": "^8.17.1",
-    "morgan": "^1.12.0",
-    "multer": "^2.3.0",
+    "mathjax-full": "^3.2.1",
+    "mongoose": "^8.24.9",
+    "morgan": "^1.12.1",
+    "multer": "^2.5.0",
     "pdf-lib": "^1.17.1",
     "pdfkit": "latest",
     "rehype-katex": "^7.0.1",
     "rehype-stringify": "^10.0.1",
+    "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "remark-parse": "^11.0.0",
     "remark-rehype": "^11.1.2",
-    "unified": "^11.0.5"
+    "saxes": "^6.0.0",
+    "sharp": "^0.35.5",
+    "svg-to-pdfkit": "^0.1.8",
+    "unified": "^11.0.5",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "jszip": "^3.10.2",
+    "mongodb-memory-server": "^11.3.0",
+    "node-poppler": "^11.0.0"
   }
 }

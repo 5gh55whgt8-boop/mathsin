@@ -1,4 +1,10 @@
-import { processImageTextRecognition } from 'react-native-vision-camera-mlkit';
+let processImageTextRecognitionPromise;
+
+async function getProcessImageTextRecognition() {
+  processImageTextRecognitionPromise ||= import('react-native-vision-camera-mlkit')
+    .then(module => module.processImageTextRecognition);
+  return processImageTextRecognitionPromise;
+}
 
 /**
  * Lightweight advisory heuristic to check if text contains math-like notation.
@@ -61,6 +67,7 @@ export async function recognizeImage(imageUri, options = {}) {
   console.log('[OCR] Starting local ML Kit recognition');
 
   try {
+    const processImageTextRecognition = await getProcessImageTextRecognition();
     const rawResult = await processImageTextRecognition(imageUri, {
       language: options.language || 'LATIN',
       invertColors: Boolean(options.invertColors),

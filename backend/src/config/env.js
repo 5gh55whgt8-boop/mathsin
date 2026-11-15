@@ -8,12 +8,8 @@ import { setDefaultResultOrder } from 'dns';
 setDefaultResultOrder('ipv4first');
 
 const configDir = path.dirname(fileURLToPath(import.meta.url));
-const smartBillingEnv = path.resolve(configDir, '../../../../store_billing--vivek-vivek/backend/.env');
-// Keep secrets at the repository root whether the server is started from root or backend/.
-// Reuse the locally configured Smart Billing payment/email providers; project-local
-// settings below always win so MathLens can be deployed independently later.
-dotenv.config({ path: smartBillingEnv });
-dotenv.config({ path: process.env.DOTENV_CONFIG_PATH || path.resolve(configDir, '../../../.env'), override: true });
+// Deployment environment wins; never import credentials from another application.
+dotenv.config({ path: process.env.DOTENV_CONFIG_PATH || path.resolve(configDir, '../../../.env'), quiet: true });
 
 const required = [];
 const listSetting = (...values) => values
@@ -63,9 +59,18 @@ export const env = {
   trialDays: Number(process.env.TRIAL_DAYS || 17),
   razorpayKeyId: process.env.RAZORPAY_KEY_ID,
   razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET,
+  razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET,
+  corsOrigins: listSetting(process.env.CORS_ORIGINS),
   proMonthlyAmount: Number(process.env.PRO_MONTHLY_AMOUNT || 29900),
   proCurrency: process.env.PRO_CURRENCY || 'INR',
   brevoApiKey: process.env.BREVO_API_KEY,
   emailFrom: process.env.EMAIL_FROM,
   otpTtlMinutes: Number(process.env.OTP_TTL_MINUTES || 15)
 };
+
+export function validateProductionConfig(config = env) {
+  if (config.nodeEnv !== 'production') return;
+  if (!config.jwtSecret || config.jwtSecret.length < 32 || config.jwtSecret === 'dev-only-secret') throw new Error('Production requires a JWT_SECRET of at least 32 characters.');
+  if (!config.mongoUri) throw new Error('Production requires MONGODB_URI.');
+  if (!config.corsOrigins.length || config.corsOrigins.includes('*')) throw new Error('Production requires explicit CORS_ORIGINS.');
+}

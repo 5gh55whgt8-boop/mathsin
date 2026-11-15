@@ -86,15 +86,14 @@ export default function ProfileScreen() {
           <ProfileInfoRow
             icon="cloud-done-outline"
             title="Cloud synchronization"
-            description="Automatic background syncing across devices."
-            badge="Active"
+            description="Saved scans sync when your connection is available."
             tone="good"
           />
           <View style={styles.divider} />
           <ProfileInfoRow
             icon="document-text-outline"
             title="Export engine"
-            description="High-fidelity LaTeX and DOCX equation formatting."
+            description="Readable mathematics and diagrams in PDF and Word."
             tone="primary"
           />
           <View style={styles.divider} />

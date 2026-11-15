@@ -1,3 +1,5 @@
+import { getToken, setToken, clearToken } from './tokenStore';
+
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -18,9 +20,23 @@ export const API_BASE_URL = normalizeApiUrl(configuredApiUrl || productionApiUrl
 // Scan uploads override this timeout to allow for multi-page recognition.
 export const api = axios.create({ baseURL: API_BASE_URL, timeout: 120000 });
 api.interceptors.request.use(async config => {
-  const token = await AsyncStorage.getItem('token');
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  const token = await getToken();
+  if (token && !config.headers.Authorization) config.headers.Authorization = `Bearer ${token}`;
   return config;
+});
+
+let expiredSessionHandler = () => {};
+export function onSessionExpired(handler) { expiredSessionHandler = handler; return () => { expiredSessionHandler = () => {}; }; }
+api.interceptors.response.use(response => response, async error => {
+  if (error.response?.status === 401 && error.config?.headers?.Authorization) {
+    const token = await getToken();
+    if (error.config.headers.Authorization === 'Bearer ' + token) {
+      await clearToken();
+      await AsyncStorage.removeItem('user');
+      expiredSessionHandler();
+    }
+  }
+  return Promise.reject(error);
 });
 
 export function describeApiFailure(error, operation) {
@@ -28,7 +44,7 @@ export function describeApiFailure(error, operation) {
   const serverMessage = typeof error?.response?.data?.error === 'string'
     ? error.response.data.error.trim()
     : '';
-  if (serverMessage && status >= 400 && status < 500) return serverMessage;
+  if (serverMessage && status >= 400 && (status < 500 || error?.response?.data?.code?.startsWith('VISUAL_'))) return serverMessage;
   if (status === 413) return `${operation} could not continue because this file is too large. Please choose a file smaller than 20 MB.`;
   if (status === 408 || error?.code === 'ECONNABORTED') return `${operation} took too long. Please try a smaller image or try again.`;
   if (status === 404) {
@@ -40,7 +56,7 @@ export function describeApiFailure(error, operation) {
   }
   if (status === 401) return 'Your session has expired. Please sign in again.';
   if (status === 403) return `${operation} is not available for this account.`;
-  if (status === 402) return `${operation} failed: the connected API still has the old scan limit enabled. Redeploy the latest backend and try again.`;
+  if (status === 402) return `${operation} failed: your scan allowance has ended. Choose a plan to continue.`;
   if (status === 400 || status === 422) return `${operation} could not be completed. Please check the selected file and try again.`;
   if (status >= 500) {
     if (error?.response?.data?.code === 'OCR_PROVIDER_QUOTA') {
@@ -61,32 +77,43 @@ function syncId(scan) {
   return scan.localSyncId || `local-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function readPendingLocalScans() {
-  const raw = await AsyncStorage.getItem(PENDING_LOCAL_SCANS_KEY);
-  if (!raw) return [];
-  try {
-    const scans = JSON.parse(raw);
-    return Array.isArray(scans) ? scans : [];
-  } catch {
-    await AsyncStorage.removeItem(PENDING_LOCAL_SCANS_KEY);
-    return [];
-  }
+async function queueKey() {
+  const user = JSON.parse(await AsyncStorage.getItem('user') || 'null');
+  if (!user?.id) throw new Error('Sign in to sync your local scans.');
+  return PENDING_LOCAL_SCANS_KEY + ':' + user.id;
 }
 
+let queueWork = Promise.resolve();
+function queueTransaction(work) {
+  const next = queueWork.catch(() => {}).then(work);
+  queueWork = next;
+  return next;
+}
+async function readPendingLocalScans(key) {
+  const raw = await AsyncStorage.getItem(key);
+  if (!raw) return [];
+  try { const scans = JSON.parse(raw); return Array.isArray(scans) ? scans : []; }
+  catch { return []; }
+}
 export async function queueLocalScan(scan) {
-  const queued = { ...scan, localSyncId: syncId(scan) };
-  const scans = await readPendingLocalScans();
-  const next = scans.filter(item => item.localSyncId !== queued.localSyncId);
-  next.push(queued);
-  await AsyncStorage.setItem(PENDING_LOCAL_SCANS_KEY, JSON.stringify(next.slice(-50)));
+  const ownerKey = await queueKey();
+  if (scan.ownerKey && scan.ownerKey !== ownerKey) throw new Error('This scan belongs to another account.');
+  const queued = { ...scan, ownerKey, localSyncId: syncId(scan) };
+  await queueTransaction(async () => {
+    const scans = await readPendingLocalScans(ownerKey);
+    const next = scans.filter(item => item.localSyncId !== queued.localSyncId);
+    next.push(queued);
+    if (next.length > 50) throw new Error('Sync your pending scans before adding more.');
+    await AsyncStorage.setItem(ownerKey, JSON.stringify(next));
+  });
   return queued;
 }
-
-async function removeQueuedLocalScan(localSyncId) {
-  const scans = await readPendingLocalScans();
-  const next = scans.filter(item => item.localSyncId !== localSyncId);
-  if (next.length) await AsyncStorage.setItem(PENDING_LOCAL_SCANS_KEY, JSON.stringify(next));
-  else await AsyncStorage.removeItem(PENDING_LOCAL_SCANS_KEY);
+async function removeQueuedLocalScan(localSyncId, ownerKey) {
+  await queueTransaction(async () => {
+    const next = (await readPendingLocalScans(ownerKey)).filter(item => item.localSyncId !== localSyncId);
+    if (next.length) await AsyncStorage.setItem(ownerKey, JSON.stringify(next));
+    else await AsyncStorage.removeItem(ownerKey);
+  });
 }
 
 function retryableSyncError(error) {
@@ -97,6 +124,7 @@ function retryableSyncError(error) {
 export async function syncLocalScan(scan, { queueOnFailure = true } = {}) {
   const queued = await queueLocalScan(scan);
   const payload = {
+    ownerId: queued.ownerKey.split(':').pop(),
     local: true,
     sourceType: 'image',
     provider: 'ML Kit',
@@ -110,11 +138,12 @@ export async function syncLocalScan(scan, { queueOnFailure = true } = {}) {
     warnings: queued.warnings,
     localSyncId: queued.localSyncId,
   };
+  const requestToken = await getToken();
   let lastError;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const { data } = await api.post('/scans/local', payload);
-      await removeQueuedLocalScan(queued.localSyncId);
+      const { data } = await api.post('/scans/local', payload, { headers: { Authorization: 'Bearer ' + requestToken } });
+      await removeQueuedLocalScan(queued.localSyncId, queued.ownerKey);
       return data.scan;
     } catch (error) {
       lastError = error;
@@ -126,9 +155,15 @@ export async function syncLocalScan(scan, { queueOnFailure = true } = {}) {
   throw lastError;
 }
 
+let flushing = false;
 export async function flushPendingLocalScans() {
-  const pending = await readPendingLocalScans();
+  if (flushing) return;
+  flushing = true;
+  try {
+  const key = await queueKey();
+  const pending = await readPendingLocalScans(key);
   for (const scan of pending) {
+    if (await queueKey() !== key) break;
     try {
       await syncLocalScan(scan, { queueOnFailure: false });
     } catch (error) {
@@ -136,4 +171,5 @@ export async function flushPendingLocalScans() {
       break;
     }
   }
+  } finally { flushing = false; }
 }

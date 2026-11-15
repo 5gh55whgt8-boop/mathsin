@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Image } from 'expo-image';
@@ -7,6 +8,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { Ionicons } from '@expo/vector-icons';
 import { api, describeApiFailure, syncLocalScan } from '../api/client';
+import { requireVisualDocumentApi, verifyVisualDocument } from '../services/visualDocumentApi.mjs';
 import { markCameraPending, clearCameraPending } from '../services/ocr/cameraRecovery';
 import { recognizeImage, containsMathLikeText } from '../services/ocr';
 import {
@@ -51,7 +53,7 @@ const sources = [
   {
     key: 'document',
     title: 'Import Document',
-    description: 'Analyze PDF, DOCX or TXT with math notation.',
+    description: 'Recognize mathematics and retain original PDF/DOCX diagrams.',
     icon: 'document-text-outline',
     tone: 'navy',
     badge: 'DOCUMENT',
@@ -321,6 +323,8 @@ export default function ScanScreen({ navigation, route }) {
       }
 
       // Standard image scans and documents use the backend AI pipeline.
+      const visualDocument = asset.kind === 'document' && documentMimeType(asset) !== 'text/plain';
+      if (visualDocument) await requireVisualDocumentApi(api);
       const formData = new FormData();
       if (Platform.OS === 'web') {
         await appendWebFile(formData, asset);
@@ -342,11 +346,12 @@ export default function ScanScreen({ navigation, route }) {
 
       const endpoint = asset.kind === 'image' ? '/scans/image' : '/scans/document';
       const { data } = await api.post(endpoint, formData, { timeout: 600000 });
+      if (visualDocument) verifyVisualDocument(data.scan);
       navigation.navigate('Result', { scan: data.scan });
       setAsset(null);
     } catch (error) {
       console.error('SCAN ERROR', error.response?.data || error.message);
-      const message = error.response
+      const message = error.code === 'DOCUMENT_PRESERVATION_REQUIRED' ? error.message : error.response
         ? describeApiFailure(error, 'Scan')
         : /too large|size|memory|large image/i.test(error?.message || '')
           ? 'This image is too large for Quick Scan. Choose a smaller image or use a clear photo.'
@@ -410,7 +415,7 @@ export default function ScanScreen({ navigation, route }) {
                 ? (asset.mode === 'quick'
                   ? 'On-device text recognition will read this image directly.'
                   : 'AI mathematics pipeline will solve equations and format solutions.')
-                : 'Document will be processed via secure document pipeline.'}
+                : 'PDF and DOCX preserve their visual pages alongside editable OCR text.'}
             />
             <Card style={styles.previewCard}>
               <View style={styles.previewHeader}>
@@ -473,7 +478,7 @@ export default function ScanScreen({ navigation, route }) {
                   ? (asset.mode === 'quick'
                     ? (busy ? 'READING ON-DEVICE…' : '⚡ HIGH-SPEED LOCAL OCR')
                     : (busy ? 'SOLVING EQUATION WITH AI…' : 'DEEP MATHEMATICAL OCR & STEP-BY-STEP SOLVER'))
-                  : 'SECURE DOCUMENT PIPELINE. MULTI-PAGE FILES MAY TAKE A MOMENT.'}
+                  : 'TEXT, MARKDOWN, LATEX + ORIGINAL PAGE PREVIEW FOR PDF/DOCX.'}
               </AppText>
             </Card>
           </View>

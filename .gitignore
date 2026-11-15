@@ -1,3 +1,12 @@
 ﻿.env
 .history/
 node_modules/
+
+backend/.verification/
+mobile/dist-verification/
+backend/uploads/
+backend/storage/
+**/.expo/
+mobile/dist-production/
+web/test-results/
+web/playwright-report/
