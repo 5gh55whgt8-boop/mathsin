@@ -4,7 +4,7 @@ const student = { id: '507f1f77bcf86cd799439011', name: 'Student', email: 'stude
 const draftKey = '@mathlens/draft/mobile-scan';
 const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2V8AAAAASUVORK5CYII=', 'base64');
 
-async function resultFixture(page, intercept) {
+async function resultFixture(page, intercept, { open = true } = {}) {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copiedText = text; } } });
     Object.defineProperty(navigator, 'share', { value: async content => { window.sharedContent = content; } });
@@ -32,9 +32,48 @@ async function resultFixture(page, intercept) {
   await page.getByLabel('Email address', { exact: true }).fill(student.email);
   await page.getByLabel('Password', { exact: true }).fill('password123');
   await page.getByText('Sign in to workspace', { exact: true }).click();
-  await openResult(page);
+  if (open) await openResult(page);
   return { scan, requests };
 }
+
+test('mobile keeps Scan centered and refreshes real billing states on Profile', async ({ page }, testInfo) => {
+  let paid = false;
+  await resultFixture(page, async (route, _scan, path) => {
+    if (!path.endsWith('/billing/status')) return false;
+    await route.fulfill({ json: {
+      plan: paid ? 'pro' : 'free', unlimitedAccess: paid, checkoutEnabled: true, freeScanLimit: 5,
+      trial: { scanLimit: 5, scansUsed: 4, scansRemaining: 1, expired: false },
+      usage: { aiActions: 7 }, price: { amount: 39900, currency: 'INR', interval: 'month' },
+      subscription: paid ? { status: 'active', currentPeriodEnd: '2027-03-01T00:00:00Z' } : { status: 'trialing' }
+    } });
+    return true;
+  }, { open: false });
+  const scan = page.getByRole('tab', { name: 'Scan, primary action' });
+  for (const width of [320, 360, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(scan).toBeVisible();
+    const box = await scan.boundingBox();
+    expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThanOrEqual(2);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    const label = await scan.getByText('Scan', { exact: true }).boundingBox();
+    expect(label.y + label.height).toBeLessThanOrEqual(box.y + box.height);
+  }
+  await scan.click();
+  await expect(page.getByText('Capture & Analyze')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('scan-navigation.png') });
+  const profile = page.getByRole('tab', { name: /Profile/ });
+  await profile.click();
+  await expect(page.getByText('4 used of 5 • shared allowance')).toBeVisible();
+  await expect(page.getByText(/399.*for one month/).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Upgrade to Pro' })).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('profile-free.png') });
+  paid = true;
+  await scan.click();
+  await profile.click();
+  await expect(page.getByText('Unlimited', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Upgrade to Pro' })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('profile-paid.png') });
+});
 
 async function openResult(page) {
   await page.getByRole('tab', { name: /Library|History/ }).click();
@@ -130,7 +169,10 @@ test('Expo mobile UI smoke at 360px: login, home, library, analytics and profile
   await page.route('**/api/**', async route => {
     const url = route.request().url();
     const user = { id: '507f1f77bcf86cd799439011', name: 'Student', email: 'student@example.test', plan: 'free', role: 'user' };
-    return route.fulfill({ json: url.includes('/auth/') ? { user, token: 'test' } : url.includes('/workspace/stats') ? { scans: 0, questions: 0, favorites: 0, usage: { aiActions: 0 }, plan: 'free' } : { items: [], pages: 1 } });
+    return route.fulfill({ json: url.includes('/auth/') ? { user, token: 'test' }
+      : url.includes('/workspace/stats') ? { scans: 0, questions: 0, favorites: 0, usage: { aiActions: 0 }, plan: 'free' }
+      : url.includes('/billing/status') ? { plan: 'free', trial: { scanLimit: 5, scansUsed: 0, scansRemaining: 5 } }
+      : { items: [], pages: 1 } });
   });
   await page.goto('http://127.0.0.1:19006');
   await page.getByLabel('Email address', { exact: true }).fill('student@example.test');
@@ -146,7 +188,7 @@ test('Expo mobile UI smoke at 360px: login, home, library, analytics and profile
   await page.getByRole('tab', { name: /Workspace/ }).click();
   await expect(page.getByText('Workspace Analytics')).toBeVisible();
   await page.getByRole('tab', { name: /Profile/ }).click();
-  await expect(page.getByText('Account credentials')).toBeVisible();
+  await expect(page.getByText('Scans and document imports', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/mobile-profile-360.png', fullPage: true });
   expect(errors).toEqual([]);

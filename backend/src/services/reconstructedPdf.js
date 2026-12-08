@@ -58,11 +58,12 @@ export async function prepareExport(scan, readAsset) {
   const blocks = exportBlocks(scan);
   const visual = scan.visual || {};
   if (visual.pdfFileId && visual.version !== 2) throw failure('This older scan has no diagram associations. Export Original layout PDF or re-import it to reconstruct.');
-  const assets = visual.assets || [];
+  const pages = visual.pages?.length ? visual.pages : [...new Set(blocks.map(b => b.page || 1))].map(number => ({ number }));
+  const fallbackPages = new Set(pages.filter(page => page.fallback).map(page => page.number));
+  const assets = (visual.assets || []).filter(asset => !fallbackPages.has(asset.page));
   if (assets.some(a => !blocks.some(b => b.id === a.blockId && (b.page || 1) === a.page))) {
     throw failure('A diagram has no matching question block. Export Original layout PDF or re-import this scan.');
   }
-  const pages = visual.pages?.length ? visual.pages : [...new Set(blocks.map(b => b.page || 1))].map(number => ({ number }));
   // Read ALL assets before emitting headers/bytes; missing diagrams never yield a partial PDF.
   const bytes = new Map();
   for (const asset of assets) bytes.set(asset.id, await readAsset(asset.fileId));
@@ -82,10 +83,10 @@ export async function reconstructPdf(scan, readAsset) {
   doc.font(pdfFont(required));
   const usable = 511;
   function space(height) { if (doc.y + height > doc.page.height - 42) doc.addPage(); }
-  function image(data, caption) {
+  function image(data, caption, maxHeight = 570) {
     const img = doc.openImage(data);
     const width = Math.min(usable, img.width);
-    const height = Math.min(570, img.height * width / img.width);
+    const height = Math.min(maxHeight, img.height * width / img.width);
     const actualWidth = height * img.width / img.height;
     space(height + 34);
     const y = doc.y;
@@ -110,7 +111,12 @@ export async function reconstructPdf(scan, readAsset) {
           doc.moveDown(0.6);
         }
       }
-      for (const asset of assets.filter(a => a.blockId === block.id)) image(bytes.get(asset.id), `${asset.kind} - source page ${page.number}`);
+      const blockAssets = assets.filter(a => a.blockId === block.id);
+      const remaining = doc.page.height - 42 - doc.y;
+      const maxHeight = blockAssets.length > 1
+        ? Math.max(90, Math.min(180, Math.floor(remaining / blockAssets.length) - 34))
+        : 570;
+      for (const asset of blockAssets) image(bytes.get(asset.id), `${asset.kind} - source page ${page.number}`, maxHeight);
     }
     if (page.fallback) image(bytes.get(`page-${page.number}`), `Layout uncertain: full source page ${page.number} retained with its transcription. Original graphics do not include OCR edits.`);
   }

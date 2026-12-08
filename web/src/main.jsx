@@ -193,11 +193,13 @@ function Dashboard({ user, stats, onNewScan }) {
 
 function BillingPanel({ billing, onSubscribe, loading, onTicket }) {
   const trial = billing?.trial;
+  const price = billing?.price;
+  const currency = price?.currency && new Intl.NumberFormat(undefined, { style: 'currency', currency: price.currency });
   const [sending, setSending] = useState(false);
   const [subject, setSubject] = useState(''); const [message, setMessage] = useState('');
   return <div className="dashboard page-enter">
-    <section className="dashboard-hero"><div><Badge tone="aqua">MATHLENS PRO</Badge><h1>Keep scanning without limits.</h1><p>{trial?.expired ? 'Your free trial has ended.' : `${trial?.scansRemaining ?? 3} free scans remaining.`}</p><Button icon="sparkle" loading={loading} onClick={onSubscribe}>Subscribe with Razorpay</Button></div><div className="hero-equation"><small>MONTHLY ACCESS</small><strong>₹{((billing?.price?.amount || 29900) / 100).toFixed(0)}</strong><span>Unlimited scans & AI tools</span></div></section>
-    <section className="panel"><div className="panel-heading"><div><h2>Plan status</h2><p>Secure payments are processed by Razorpay.</p></div><Badge tone={billing?.subscription?.status === 'active' ? 'green' : 'amber'}>{billing?.subscription?.status || 'trialing'}</Badge></div><p className="empty-copy">Free trial: {trial?.scansUsed ?? 0} of {trial?.scanLimit ?? 3} scans used. {trial?.expiresAt ? `Valid until ${new Date(trial.expiresAt).toLocaleDateString()}.` : ''}</p></section>
+    <section className="dashboard-hero"><div><Badge tone="aqua">MATHLENS PRO</Badge><h1>Keep scanning without limits.</h1><p>{billing?.unlimitedAccess ? 'Your account has unlimited access.' : trial?.expired ? 'Your free trial has ended.' : Number.isFinite(trial?.scansRemaining) ? `${trial.scansRemaining} free scans remaining.` : 'Plan information unavailable.'}</p>{billing?.checkoutEnabled && !billing?.unlimitedAccess && currency && <Button icon="sparkle" loading={loading} onClick={onSubscribe}>Upgrade with Razorpay</Button>}</div><div className="hero-equation"><small>ONE MONTH · NO AUTO-RENEWAL</small>{currency && <strong>{currency.format(price.amount / 10 ** currency.resolvedOptions().maximumFractionDigits)}</strong>}<span>Unlimited scans & AI tools</span></div></section>
+    <section className="panel"><div className="panel-heading"><div><h2>Plan status</h2><p>Secure payments are processed by Razorpay.</p></div>{billing && <Badge tone={billing.unlimitedAccess ? 'green' : 'amber'}>{billing.unlimitedAccess ? billing.plan : trial?.expired ? 'Trial ended' : 'Free trial'}</Badge>}</div>{billing?.unlimitedAccess && billing.subscription?.currentPeriodEnd ? <p className="empty-copy">Access through {new Date(billing.subscription.currentPeriodEnd).toLocaleDateString()}.</p> : trial && Number.isFinite(trial.scanLimit) && <p className="empty-copy">Free trial: {trial.scansUsed} of {trial.scanLimit} scans used. {trial.expiresAt ? `Valid until ${new Date(trial.expiresAt).toLocaleDateString()}.` : ''}</p>}</section>
     <section className="panel"><div className="panel-heading"><div><h2>Need help?</h2><p>Send a support ticket to the MathLens team.</p></div></div><form className="support-form" onSubmit={async e => { e.preventDefault(); if (sending) return; setSending(true); try { if (await onTicket(subject, message)) { setSubject(''); setMessage(''); } } finally { setSending(false); } }}><input required value={subject} onChange={e => setSubject(e.target.value)} aria-label="Support subject" maxLength={200} placeholder="Subject"/><textarea required value={message} onChange={e => setMessage(e.target.value)} aria-label="Support message" maxLength={10000} placeholder="Describe your query"/><Button type="submit" loading={sending}>Send ticket</Button></form></section>
   </div>;
 }
@@ -396,6 +398,7 @@ function App() {
   const [admin, setAdmin] = useState(null);
   const [tickets, setTickets] = useState([]);
   const [paymentLoading, setPaymentLoading] = useState(false);
+  const paymentOpen = useRef(false);
   const fileInput = useRef(null);
 
   useEffect(() => {
@@ -480,13 +483,27 @@ function App() {
   }
 
   async function subscribe() {
+    if (paymentOpen.current || !billing?.checkoutEnabled || billing.unlimitedAccess) return;
+    paymentOpen.current = true;
+    const close = () => { paymentOpen.current = false; setPaymentLoading(false); };
     try {
       setPaymentLoading(true);
       const { data } = await api.post('/billing/orders');
       if (!window.Razorpay) { const script = document.createElement('script'); script.src = 'https://checkout.razorpay.com/v1/checkout.js'; document.body.appendChild(script); await new Promise((resolve, reject) => { script.onload = resolve; script.onerror = reject; }); }
-      const checkout = new window.Razorpay({ key: data.keyId, amount: data.order.amount, currency: data.order.currency, name: data.name, description: data.description, order_id: data.order.id, handler: async response => { try { await api.post('/billing/verify', response); await loadWorkspace(); notify('Payment verified. Pro access is active.'); } catch { notify('Confirmation is pending. Refresh billing shortly or contact support.'); } }, theme: { color: '#4f46e5' } });
+      const checkout = new window.Razorpay({
+        key: data.keyId, amount: data.order.amount, currency: data.order.currency, name: data.name, description: data.description,
+        order_id: data.order.id,
+        handler: async response => {
+          try { await api.post('/billing/verify', response); await loadWorkspace(); notify('Payment verified. Pro access is active.'); }
+          catch { notify('Confirmation is pending. Refresh billing shortly or contact support.'); }
+          finally { close(); }
+        },
+        modal: { ondismiss: () => { close(); notify('Checkout closed.'); } },
+        theme: { color: '#4f46e5' }
+      });
+      checkout.on('payment.failed', () => notify('Payment failed. You can retry this order in checkout.'));
       checkout.open();
-    } catch (error) { notify(error.response?.data?.error || 'Unable to start checkout.'); } finally { setPaymentLoading(false); }
+    } catch (error) { close(); notify(error.response?.data?.error || 'Unable to start checkout.'); }
   }
 
   async function extendTrial(userId, days) { try { await api.patch(`/workspace/admin/users/${userId}/trial`, { days }); await loadAdmin(); notify('Trial extended.'); } catch (error) { notify(error.response?.data?.error || 'Could not extend trial.'); } }

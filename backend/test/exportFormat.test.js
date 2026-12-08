@@ -79,3 +79,21 @@ test('editing a question containing a separate table paragraph preserves its dia
   assert.match(xml, /<w:tbl>/);
   assert.equal((xml.match(/<w:drawing>/g) || []).length, 3);
 });
+
+test('four diagram options fit on the question page and Word keeps option line breaks', async () => {
+  const { scan, images } = await productionPaper();
+  const text = 'Choose a region.\n(A) Intersection\n(B) Union\n(C) Difference\n(D) Complement';
+  scan.blocks = [{ ...scan.blocks[0], text }];
+  scan.plainText = text;
+  scan.visual.pages = [{ number: 1 }];
+  scan.visual.assets = Array.from({ length: 4 }, (_, i) => ({
+    id: 'option-' + i, fileId: 'intersection', kind: 'diagram', page: 1, blockId: scan.blocks[0].id
+  }));
+  const read = id => images.get(id);
+  const pdf = await PDFDocument.load(await reconstructPdf(scan, read));
+  assert.equal(pdf.getPageCount(), 1);
+  const zip = await JSZip.loadAsync(await reconstructDocx(scan, read));
+  const xml = await zip.file('word/document.xml').async('string');
+  assert.equal((xml.match(/<w:br\b/g) || []).length, 4);
+  assert.equal((xml.match(/<w:drawing>/g) || []).length, 4);
+});

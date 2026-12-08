@@ -8,6 +8,7 @@ import PDFKit from 'pdfkit';
 import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { extractVisualAssets, validRegion, imageToVisualPdf, validatePdf, docxToVisualPdf, cropTouchesInk } from '../src/services/visualDocuments.js';
 import { reconstructPdf, exportBlocks, pdfFont } from '../src/services/reconstructedPdf.js';
+import { reconstructDocx } from '../src/services/reconstructedDocx.js';
 import { formatTranscript, mergePageResults, transcriptionRules } from '../src/services/ocrFormat.js';
 
 import { symbols, transcript, twoPageResult, pagePng, sourceDocx } from './fixtures/mathPaper.js';
@@ -65,6 +66,26 @@ test('low-confidence/unlocated diagrams retain full page with explicit warning',
   assert.equal(result.warnings.length, 1);
   const output = await reconstructPdf({ ...parsed, blocks: [parsed.blocks[0]], plainText: parsed.blocks[0].text, visual: { ...result, version: 2, pdfFileId: 'source', pageFileIds: ['page1'] } }, async () => preview);
   assert.ok(imageCount(await PDFDocument.load(output)) >= 1);
+});
+
+test('a mixed page with uncertain positioning appears once in both exports', async () => {
+  const parsed = twoPageResult();
+  const circuit = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="260" height="150"><path d="M20 60H60L70 45L90 75L110 45L130 75L140 60H220V125H20Z" fill="none" stroke="black" stroke-width="3"/><text x="90" y="32">R1</text></svg>');
+  const preview = await sharp(await pagePng()).composite([{ input: circuit, left: 280, top: 660 }]).png().toBuffer();
+  parsed.pages[0].detection = 'uncertain';
+  const regions = await extractVisualAssets([preview], parsed, () => 'diagram-crop');
+  assert.equal(regions.pages[0].fallback, true);
+  assert.equal(regions.assets.length, 1);
+  const scan = { ...parsed, blocks: [parsed.blocks[0]], plainText: parsed.blocks[0].text,
+    visual: { ...regions, version: 2, pdfFileId: 'original', pageFileIds: ['full-page'] } };
+  const read = async id => {
+    assert.equal(id, 'full-page', 'the full page already contains both the diagram and the circuit');
+    return preview;
+  };
+  assert.equal(imageCount(await PDFDocument.load(await reconstructPdf(scan, read))), 1);
+  const { default: JSZip } = await import('jszip');
+  const zip = await JSZip.loadAsync(await reconstructDocx(scan, read));
+  assert.equal(Object.keys(zip.files).filter(name => /^word\/media\/[^/]+\.png$/.test(name)).length, 1);
 });
 
 test('unsafe boxes and invalid block indices are not accepted as cropped associations', () => {

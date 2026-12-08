@@ -456,7 +456,7 @@ export async function extractVisualAssets(previews, parsed, saveAsset) {
       const fileId = await saveAsset(data, `${id}.png`);
       assets.push({ id, fileId, page: number, blockId: block.id || `p${number}-b${region.blockIndex}`, kind: region.kind, box, cropBox: [left / width, top / height, right / width, bottom / height], confidence: region.confidence });
     }
-    hasVisualContent ||= descriptions;
+    hasVisualContent ||= Boolean(descriptions || fallback);
     if (fallback) warnings.push(`Page ${number}: visual positioning is uncertain; reconstructed PDF includes the full source page with this page's transcription.`);
     pages.push({ number, width, height, detection: info?.detection || 'unknown', fallback, blockIds: blocks.map(b => b.id) });
   }

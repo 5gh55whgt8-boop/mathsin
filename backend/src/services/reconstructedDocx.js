@@ -3,7 +3,8 @@ import sharp from 'sharp';
 import { prepareExport } from './reconstructedPdf.js';
 import { readableText } from './exportFormat.js';
 
-const runs = value => value.map(r => new TextRun({ text: r.text, bold: r.bold, italics: r.italic, font: 'DejaVu Sans' }));
+const runs = value => value.flatMap(r => r.text.split(/\r?\n/).map((text, i) =>
+  new TextRun({ text, break: i ? 1 : undefined, bold: r.bold, italics: r.italic, font: 'DejaVu Sans' })));
 function contentParagraphs(content) {
   return content.map(item => item.type === 'table'
     ? new Table({ width: { size: 100, type: WidthType.PERCENTAGE },
@@ -15,9 +16,9 @@ function contentParagraphs(content) {
 export async function reconstructDocx(scan, readAsset) {
   const { blocks, pages, assets, bytes } = await prepareExport(scan, readAsset);
   const children = [new Paragraph({ text: readableText(scan.title || 'MathLens AI'), heading: HeadingLevel.TITLE })];
-  async function appendImage(data, caption) {
+  async function appendImage(data, caption, maxHeight = 720) {
     const meta = await sharp(data).metadata();
-    const scale = Math.min(1, 650 / meta.width, 720 / meta.height);
+    const scale = Math.min(1, 650 / meta.width, maxHeight / meta.height);
     children.push(new Paragraph({ children: [new ImageRun({ type: 'png', data,
       transformation: { width: Math.round(meta.width * scale), height: Math.round(meta.height * scale) },
       altText: { title: caption, description: caption, name: 'Source diagram' } })], keepNext: true }));
@@ -27,7 +28,9 @@ export async function reconstructDocx(scan, readAsset) {
     children.push(new Paragraph({ text: 'Source page ' + page.number, heading: HeadingLevel.HEADING_2, pageBreakBefore: index > 0 }));
     for (const block of blocks.filter(b => (b.page || 1) === page.number)) {
       children.push(...contentParagraphs(block.content));
-      for (const asset of assets.filter(a => a.blockId === block.id)) await appendImage(bytes.get(asset.id), asset.kind + ' — source page ' + page.number);
+      const blockAssets = assets.filter(a => a.blockId === block.id);
+      const maxHeight = blockAssets.length > 1 ? Math.max(155, Math.floor(620 / blockAssets.length)) : 720;
+      for (const asset of blockAssets) await appendImage(bytes.get(asset.id), asset.kind + ' — source page ' + page.number, maxHeight);
     }
     if (page.fallback) await appendImage(bytes.get('page-' + page.number),
       'Layout uncertain: original source page retained with its transcription. Original graphics do not include OCR edits.');

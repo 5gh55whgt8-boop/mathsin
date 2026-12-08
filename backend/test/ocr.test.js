@@ -273,6 +273,23 @@ test('transient provider errors use exponential backoff and Retry-After', async 
   assert.deepEqual(delays, [2000, 5000]);
 });
 
+test('Gemini 503 responses get a longer retry interval even without Retry-After', async () => {
+  const delays = [];
+  let calls = 0;
+  const service = createAiService({
+    config: { ...config, geminiKeys: ['key-a'], geminiModels: ['model-a'], ocrMaxRetries: 2 },
+    sleep: async delay => delays.push(delay),
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls <= 2) return { ok: false, status: 503, json: async () => ({}) };
+      return reply(transcript());
+    }
+  });
+  await service.scanText('source');
+  assert.equal(calls, 3);
+  assert.deepEqual(delays, [2000, 4000]);
+});
+
 test('overall deadline aborts an in-flight provider request', async () => {
   const service = createAiService({ config: { ...config, ocrTotalTimeoutMs: 20 }, fetchImpl: (url, request) => new Promise((resolve, reject) => {
     request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true });

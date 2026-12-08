@@ -1,196 +1,215 @@
-import React from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+﻿import React, { useCallback, useRef, useState } from 'react';
+import { Alert, AppState, Linking, Platform, StyleSheet, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { api, API_BASE_URL } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import {
-  AppText,
-  Badge,
-  Button,
-  Card,
-  FeatureIcon,
-  Muted,
-  Screen,
-  ScrollScreen,
-  SectionHeader,
-} from '../components/UI';
+import { AppText, Badge, Button, Card, FeatureIcon, Muted, Screen, ScrollScreen, SectionHeader } from '../components/UI';
+import Skeleton from '../components/Skeleton';
 import { C, radius, spacing } from '../theme';
 
 function initials(name = '') {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return (parts.slice(0, 2).map(part => part[0]).join('') || 'ML').toUpperCase();
+  return (name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join('') || 'ML').toUpperCase();
 }
 
-function ProfileInfoRow({ icon, title, description, badge, tone = 'primary' }) {
+function displayDate(value) {
+  return value ? new Date(value).toLocaleDateString() : null;
+}
+
+function displayPrice(price) {
+  if (!Number.isFinite(price?.amount) || !price.currency) return null;
+  const currency = new Intl.NumberFormat(undefined, { style: 'currency', currency: price.currency });
+  const { maximumFractionDigits } = currency.resolvedOptions();
+  return currency.format(price.amount / 10 ** maximumFractionDigits);
+}
+
+function Usage({ billing }) {
+  const trial = billing.trial;
+  const ratio = trial.scanLimit > 0 ? Math.min(1, trial.scansUsed / trial.scanLimit) : 0;
+  const remaining = trial.expired ? 0 : trial.scansRemaining;
   return (
-    <View style={styles.infoRow}>
-      <FeatureIcon name={icon} tone={tone} size={40} />
-      <View style={styles.infoCopy}>
-        <AppText variant="headline">{title}</AppText>
-        <Muted selectable style={styles.infoDesc}>{description}</Muted>
+    <Card style={styles.card}>
+      <View style={styles.row}>
+        <AppText variant="headline">Scans and document imports</AppText>
+        <Badge tone={remaining <= 1 && !billing.unlimitedAccess ? 'neutral' : 'primary'}
+          label={billing.unlimitedAccess ? 'Unlimited' : `${remaining} left`} />
       </View>
-      {badge ? <Badge label={badge} tone={tone === 'good' ? 'good' : 'neutral'} /> : null}
-    </View>
+      <Muted>{billing.unlimitedAccess ? `${trial.scansUsed} scans used` : `${trial.scansUsed} used of ${trial.scanLimit} • shared allowance`}</Muted>
+      {!billing.unlimitedAccess && (
+        <View style={styles.track} accessibilityRole="progressbar"
+          accessibilityValue={{ min: 0, max: 100, now: Math.round(ratio * 100) }}>
+          <View style={[styles.progress, { width: `${ratio * 100}%`, backgroundColor: remaining <= 1 ? C.warning : C.primary }]} />
+        </View>
+      )}
+      {!billing.unlimitedAccess && trial.expiresAt && <Muted>{trial.expired ? 'Free access has ended' : `Valid until ${displayDate(trial.expiresAt)}`}</Muted>}
+      {Number.isFinite(billing.usage?.aiActions) && <View style={styles.row}>
+        <AppText variant="headline">AI actions used</AppText>
+        <AppText variant="bodyStrong">{billing.usage.aiActions}</AppText>
+      </View>}
+    </Card>
   );
 }
 
 export default function ProfileScreen() {
   const { user, logout } = useAuth();
+  const [billing, setBilling] = useState(null);
+  const [failure, setFailure] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [checkoutState, setCheckoutState] = useState('');
+  const pendingCheckout = useRef(null);
+  const openingCheckout = useRef(false);
+  const refreshRequest = useRef(null);
+
+  const refresh = useCallback(async () => {
+    refreshRequest.current?.abort();
+    const controller = new AbortController();
+    refreshRequest.current = controller;
+    setFailure('');
+    try {
+      const { data } = await api.get('/billing/status', { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      if (!data?.trial || !Number.isFinite(data.trial.scanLimit)) throw new Error('Usage is unavailable.');
+      const supportsHostedCheckout = typeof data.unlimitedAccess === 'boolean';
+      setBilling({
+        ...data,
+        unlimitedAccess: supportsHostedCheckout ? data.unlimitedAccess : (
+          user?.role === 'admin' || data.plan === 'institution'
+          || (data.subscription?.status === 'active' && Date.parse(data.subscription.currentPeriodEnd) > Date.now())
+        ),
+        checkoutEnabled: supportsHostedCheckout && data.checkoutEnabled,
+      });
+      if (data.unlimitedAccess && pendingCheckout.current) {
+        pendingCheckout.current = null;
+        setCheckoutState('Payment verified. Pro access is active.');
+      }
+    } catch {
+      if (!controller.signal.aborted) setFailure('Could not refresh plan and usage.');
+    }
+  }, [user?.role]);
+
+  useFocusEffect(useCallback(() => {
+    refresh();
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
+    // Returning to a browser tab does not always send a React Native AppState event.
+    const onFocus = () => refresh();
+    if (typeof window !== 'undefined') window.addEventListener?.('focus', onFocus);
+    return () => {
+      subscription.remove();
+      refreshRequest.current?.abort();
+      if (typeof window !== 'undefined') window.removeEventListener?.('focus', onFocus);
+    };
+  }, [refresh]));
+
+  async function upgrade() {
+    if (openingCheckout.current || !billing?.checkoutEnabled || billing.unlimitedAccess) return;
+    openingCheckout.current = true;
+    const browserTab = Platform.OS === 'web' ? window.open('about:blank', '_blank') : null;
+    if (browserTab) browserTab.opener = null;
+    setBusy(true);
+    try {
+      if (!pendingCheckout.current || pendingCheckout.current.until < Date.now()) {
+        const { data } = await api.post('/billing/orders', { mobileCheckout: true });
+        if (!/^\/api\/billing\/checkout#[A-Za-z0-9_.-]+$/.test(data.checkoutPath || '')) {
+          throw new Error('Checkout is unavailable on this server.');
+        }
+        pendingCheckout.current = { path: data.checkoutPath, until: Date.now() + 14 * 60 * 1000 };
+      }
+      const url = new URL(pendingCheckout.current.path, API_BASE_URL).toString();
+      if (browserTab) browserTab.location.replace(url);
+      else if (Platform.OS === 'web') window.location.assign(url);
+      else await Linking.openURL(url);
+      setCheckoutState('Complete payment in your browser. Return here to check your plan.');
+    } catch (error) {
+      browserTab?.close();
+      setCheckoutState(error.response?.data?.error || error.message || 'Could not open checkout. Try again.');
+      refresh();
+    } finally {
+      openingCheckout.current = false;
+      setBusy(false);
+    }
+  }
 
   function confirmLogout() {
-    Alert.alert('Sign out of MathLens?', 'Your synced equations and workspace library will remain safely preserved in the cloud.', [
+    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm('Sign out of MathLens?')) logout();
+      return;
+    }
+    Alert.alert('Sign out of MathLens?', 'You can sign in again to access your saved scans.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign out', style: 'destructive', onPress: logout },
     ]);
   }
 
+  const price = displayPrice(billing?.price);
+  const plan = billing?.plan === 'institution' ? 'Institution'
+    : billing?.unlimitedAccess && billing?.subscription?.status === 'active' ? 'Pro'
+    : user?.role === 'admin' ? 'Administrator' : 'Free';
+  const validUntil = billing?.unlimitedAccess ? displayDate(billing.subscription?.currentPeriodEnd) : null;
+
   return (
     <Screen>
       <ScrollScreen contentContainerStyle={styles.scrollContent}>
-        {/* Academic User Card */}
-        <Card style={styles.userCard}>
+        <Card style={styles.identity}>
           <View style={styles.avatar}>
             <AppText variant="title" style={styles.avatarText}>{initials(user?.name)}</AppText>
           </View>
-          <View style={styles.userCopy}>
-            <AppText variant="title" selectable>{user?.name || 'MathLens User'}</AppText>
-            <Muted selectable style={styles.userEmail}>{user?.email || 'Authenticated Account'}</Muted>
-            <View style={styles.userBadges}>
-              <Badge label={(user?.plan || 'Standard').toUpperCase()} tone="primary" icon="diamond-outline" />
-              <Badge label={(user?.role || 'Member').toUpperCase()} tone="neutral" icon="person-outline" />
-            </View>
+          <View style={styles.identityCopy}>
+            <AppText variant="title" selectable>{user?.name}</AppText>
+            <Muted selectable>{user?.email}</Muted>
+            {user?.emailVerified === true && <Badge label="Verified email" icon="checkmark-circle-outline" tone="good" />}
           </View>
         </Card>
 
-        {/* Account Details */}
-        <SectionHeader title="Account credentials" subtitle="Identity and access configuration." />
-        <Card style={styles.sectionCard}>
-          <ProfileInfoRow
-            icon="mail-outline"
-            title="Verified email"
-            description={user?.email || 'Not available'}
-            badge="Verified"
-            tone="good"
-          />
-          <View style={styles.divider} />
-          <ProfileInfoRow
-            icon="briefcase-outline"
-            title="Workspace clearance"
-            description={`Operating as ${user?.role || 'user'}`}
-            badge={user?.plan || 'Standard'}
-            tone="primary"
-          />
-        </Card>
-
-        {/* Experience & Defaults */}
-        <SectionHeader title="Workspace configuration" subtitle="Standard settings applied to all scans." />
-        <Card style={styles.sectionCard}>
-          <ProfileInfoRow
-            icon="cloud-done-outline"
-            title="Cloud synchronization"
-            description="Saved scans sync when your connection is available."
-            tone="good"
-          />
-          <View style={styles.divider} />
-          <ProfileInfoRow
-            icon="document-text-outline"
-            title="Export engine"
-            description="Readable mathematics and diagrams in PDF and Word."
-            tone="primary"
-          />
-          <View style={styles.divider} />
-          <ProfileInfoRow
-            icon="shield-checkmark-outline"
-            title="Data protection"
-            description="Personal workspace scans isolated and authenticated."
-            tone="primary"
-          />
-        </Card>
-
-        {/* Sign Out CTA */}
-        <Button
-          title="Sign out of workspace"
-          icon="log-out-outline"
-          variant="danger"
-          size="lg"
-          haptic
-          onPress={confirmLogout}
-          style={styles.signOutBtn}
-        />
-
-        <View style={styles.footerVersion}>
-          <AppText variant="caption" color="muted">MATHLENS AI • TECHNICAL WORKSPACE 4.1</AppText>
-          <AppText variant="caption" color="subtle">ACADEMIC & SCIENTIFIC OCR PIPELINE</AppText>
-        </View>
+        <SectionHeader title="Subscription" />
+        {failure && <Card style={styles.card}><Muted>{failure}</Muted><Button title="Refresh plan" onPress={refresh} variant="secondary" /></Card>}
+        {!billing && !failure && <Skeleton label="Loading subscription and usage" />}
+        {billing && <>
+          <Card style={styles.planCard}>
+            <View style={styles.row}>
+              <View style={styles.planCopy}>
+                <AppText variant="section">{plan}</AppText>
+                <Muted>{validUntil ? `Access through ${validUntil}` : billing.unlimitedAccess ? 'Unlimited access' : billing.trial.expired ? 'Trial ended' : 'Free trial'}</Muted>
+              </View>
+              <FeatureIcon name={billing.unlimitedAccess ? 'diamond-outline' : 'layers-outline'} />
+            </View>
+            {checkoutState && <Muted accessibilityLiveRegion="polite">{checkoutState}</Muted>}
+            {pendingCheckout.current && <Button title="Refresh payment status" onPress={refresh} variant="secondary" />}
+            {!billing.unlimitedAccess && (billing.checkoutEnabled && price
+              ? <>
+                <Muted>{price} for one month · no auto-renewal</Muted>
+                <Button title="Upgrade to Pro" icon="diamond-outline" loading={busy} disabled={busy} onPress={upgrade} />
+              </>
+              : <Muted>Checkout is currently unavailable.</Muted>)}
+          </Card>
+          <SectionHeader title="Usage" />
+          <Usage billing={billing} />
+          <SectionHeader title="Compare plans" />
+          <Card style={styles.card}>
+            <View style={styles.row}><AppText variant="headline">Free</AppText>{plan === 'Free' && <Badge label="Current" />}</View>
+            <Muted>{`${billing.freeScanLimit ?? billing.trial.scanLimit} shared scans and document imports on the standard trial. AI tools during the trial.`}</Muted>
+            <View style={styles.rule} />
+            <View style={styles.row}><AppText variant="headline">Pro</AppText>{plan === 'Pro' && <Badge label="Current" tone="good" />}</View>
+            <Muted>Unlimited scans, document imports and AI actions.</Muted>
+            {price && <AppText variant="bodyStrong">{price} for one month · no auto-renewal</AppText>}
+          </Card>
+        </>}
+        <SectionHeader title="Account" />
+        <Button title="Sign out" icon="log-out-outline" variant="danger" onPress={confirmLogout} />
       </ScrollScreen>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollContent: {
-    paddingBottom: spacing.huge,
-    gap: spacing.lg,
-  },
-  userCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    padding: spacing.lg,
-  },
-  avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: radius.md,
-    backgroundColor: C.primarySoft,
-    borderWidth: 1.5,
-    borderColor: C.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: {
-    color: C.primary,
-    fontSize: 22,
-    fontWeight: '800',
-  },
-  userCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  userEmail: {
-    fontSize: 13,
-  },
-  userBadges: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-    paddingTop: spacing.xs,
-  },
-  sectionCard: {
-    gap: spacing.sm,
-    padding: spacing.md,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: 2,
-  },
-  infoCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  infoDesc: {
-    fontSize: 12,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: C.border,
-  },
-  signOutBtn: {
-    marginTop: spacing.xs,
-  },
-  footerVersion: {
-    alignItems: 'center',
-    gap: 2,
-    paddingTop: spacing.xs,
-  },
+  scrollContent: { paddingBottom: spacing.huge, gap: spacing.md },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg },
+  identityCopy: { flex: 1, alignItems: 'flex-start', gap: spacing.xxs },
+  avatar: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center', borderRadius: radius.full, backgroundColor: C.primarySoft },
+  avatarText: { color: C.primaryDark },
+  planCard: { gap: spacing.md, borderColor: C.primaryLight, backgroundColor: C.primarySoft },
+  planCopy: { flex: 1 },
+  card: { gap: spacing.sm },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', columnGap: spacing.sm, rowGap: spacing.xxs },
+  track: { height: 8, borderRadius: radius.full, overflow: 'hidden', backgroundColor: C.surfaceSecondary },
+  progress: { height: '100%', borderRadius: radius.full },
+  rule: { height: StyleSheet.hairlineWidth, backgroundColor: C.border, marginVertical: spacing.xxs },
 });

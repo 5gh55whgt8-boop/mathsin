@@ -1,7 +1,9 @@
 import React, { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import * as Haptics from 'expo-haptics';
+import Animated, { useAnimatedStyle, useReducedMotion, withTiming } from 'react-native-reanimated';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -35,6 +37,18 @@ function HeaderBrand() {
   return <Brand compact />;
 }
 
+function ScanTabIcon({ focused }) {
+  const reducedMotion = useReducedMotion();
+  const motion = useAnimatedStyle(() => ({
+    transform: [{ scale: reducedMotion ? 1 : withTiming(focused ? 1.06 : 1, { duration: 150 }) }],
+  }), [focused, reducedMotion]);
+  return (
+    <Animated.View style={[styles.scanIcon, focused && styles.scanIconFocused, motion]}>
+      <Ionicons name={focused ? 'scan' : 'scan-outline'} color={C.white} size={22} />
+    </Animated.View>
+  );
+}
+
 function MainTabs() {
   const insets = useSafeAreaInsets();
 
@@ -52,21 +66,23 @@ function MainTabs() {
         tabBarStyle: [
           styles.tabBar,
           {
-            height: 62 + insets.bottom,
+            height: 68 + insets.bottom,
             paddingBottom: Math.max(insets.bottom, 6),
           },
         ],
         tabBarItemStyle: styles.tabBarItem,
         tabBarHideOnKeyboard: true,
-        tabBarIcon: ({ focused, color, size }) => {
+        tabBarIcon: ({ focused, color }) => {
           const [filled, outline] = tabIcons[route.name] || ['ellipse', 'ellipse-outline'];
+          if (route.name === 'Scan') return <ScanTabIcon focused={focused} />;
           return <Ionicons name={focused ? filled : outline} color={color} size={22} />;
         },
       })}
     >
       <Tabs.Screen name="Home" component={HomeScreen} options={{ title: 'Home' }} />
-      <Tabs.Screen name="Scan" component={ScanScreen} options={{ title: 'Scan' }} />
       <Tabs.Screen name="History" component={HistoryScreen} options={{ title: 'Library' }} />
+      <Tabs.Screen name="Scan" component={ScanScreen} options={{ title: 'Scan', tabBarAccessibilityLabel: 'Scan, primary action' }}
+        listeners={{ tabPress: () => { if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {}); } }} />
       <Tabs.Screen name="Workspace" component={WorkspaceScreen} options={{ title: 'Workspace' }} />
       <Tabs.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profile' }} />
     </Tabs.Navigator>
@@ -156,16 +172,24 @@ const styles = StyleSheet.create({
     backgroundColor: C.surface,
     borderTopWidth: 1,
     borderTopColor: C.border,
-    paddingTop: 6,
+    paddingTop: 2,
     paddingHorizontal: 8,
   },
   tabLabel: {
     fontSize: 11,
     fontWeight: '600',
-    marginTop: 2,
+    lineHeight: 16,
   },
   tabBarItem: {
-    paddingVertical: 2,
+    paddingVertical: 0,
+  },
+  scanIcon: {
+    width: 45, height: 34, borderRadius: radius.lg,
+    justifyContent: 'center', alignItems: 'center', backgroundColor: C.primaryDark,
+    ...shadows.card,
+  },
+  scanIconFocused: {
+    backgroundColor: C.navy,
   },
   loading: {
     flex: 1,

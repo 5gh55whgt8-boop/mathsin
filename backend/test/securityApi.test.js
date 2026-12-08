@@ -22,16 +22,27 @@ test('production rejects default secrets and unrestricted CORS; signatures fail 
 test('real API auth, atomic quotas, signed payment retries and failure recovery', { timeout: 90000 }, async () => {
   const mongo = await MongoMemoryServer.create({ binary: { version: '8.2.6', downloadDir: fileURLToPath(new URL('../node_modules/.cache/mongodb-memory-server/', import.meta.url)) } });
   const originalFetch = globalThis.fetch;
-  const old = { razorpayWebhookSecret: env.razorpayWebhookSecret, brevoApiKey: env.brevoApiKey, emailFrom: env.emailFrom, nodeEnv: env.nodeEnv };
-  let server, otpCode;
+  const old = { razorpayWebhookSecret: env.razorpayWebhookSecret, razorpayKeyId: env.razorpayKeyId,
+    razorpayKeySecret: env.razorpayKeySecret, brevoApiKey: env.brevoApiKey, emailFrom: env.emailFrom, nodeEnv: env.nodeEnv };
+  let server, otpCode, ordersCreated = 0;
   try {
     await mongoose.connect(mongo.getUri());
     env.nodeEnv = 'test'; env.razorpayWebhookSecret = 'test-only-webhook-secret'; env.brevoApiKey = 'test'; env.emailFrom = 'test@example.test';
+    env.razorpayKeyId = 'rzp_test_fixture'; env.razorpayKeySecret = 'test-only-checkout-secret';
     const { app } = await import('../src/server.js');
     globalThis.fetch = async (url, opts) => {
       if (String(url).startsWith('https://api.brevo.com/')) {
         otpCode = JSON.parse(opts.body).textContent.match(/\b\d{6}\b/)[0];
         return { ok: true, json: async () => ({}) };
+      }
+      if (url === 'https://api.razorpay.com/v1/orders') {
+        ordersCreated += 1;
+        const { amount, currency } = JSON.parse(opts.body);
+        return { ok: true, json: async () => ({ id: 'order_MobileFixture', amount, currency }) };
+      }
+      if (url === 'https://api.razorpay.com/v1/payments/pay_MobileFixture') {
+        return { ok: true, json: async () => ({ id: 'pay_MobileFixture', order_id: 'order_MobileFixture',
+          status: 'captured', amount: env.proMonthlyAmount, currency: env.proCurrency }) };
       }
       return originalFetch(url, opts);
     };
@@ -43,6 +54,37 @@ test('real API auth, atomic quotas, signed payment retries and failure recovery'
     assert.equal((await post('/api/auth/login', { email: 'auth@example.test', password: 'password123' })).status, 403);
     const verified = await post('/api/auth/otp/verify', { email: 'auth@example.test', code: otpCode });
     assert.equal(verified.status, 200);
+    const verifiedAuth = { Authorization: 'Bearer ' + (await verified.json()).token };
+    const billing = await (await originalFetch(base + '/api/billing/status', { headers: verifiedAuth })).json();
+    assert.equal(billing.unlimitedAccess, false);
+    assert.equal(billing.freeScanLimit, env.freeScanLimit);
+    assert.equal(billing.checkoutEnabled, true);
+    assert.equal((await originalFetch(base + '/api/billing/checkout')).status, 200);
+    assert.equal((await originalFetch(base + '/api/billing/checkout/script')).status, 200);
+    const simultaneous = await Promise.all(Array.from({ length: 2 }, () => post('/api/billing/orders', { mobileCheckout: true }, verifiedAuth)));
+    assert.ok(simultaneous.every(response => [201, 409].includes(response.status)));
+    const createdOrder = simultaneous.find(response => response.status === 201);
+    assert.equal(createdOrder.status, 201);
+    const reopened = await post('/api/billing/orders', { mobileCheckout: true }, verifiedAuth);
+    assert.equal((await reopened.json()).order.id, 'order_MobileFixture');
+    assert.equal(ordersCreated, 1);
+    const mobileOrder = await Payment.findOne({ razorpayOrderId: 'order_MobileFixture' });
+    // Verify a signed checkout token cannot be replayed as an account session.
+    const checkoutToken = (await createdOrder.json()).checkoutPath.split('#')[1];
+    const opened = await post('/api/billing/checkout/session', { token: checkoutToken });
+    assert.equal((await opened.json()).order.id, 'order_MobileFixture');
+    assert.equal((await originalFetch(base + '/api/auth/me', { headers: { Authorization: 'Bearer ' + checkoutToken } })).status, 401);
+    assert.equal((await post('/api/billing/checkout/session', { token: 'invalid' })).status, 401);
+    const checkoutResponse = { token: checkoutToken, razorpay_order_id: 'order_MobileFixture',
+      razorpay_payment_id: 'pay_MobileFixture',
+      razorpay_signature: crypto.createHmac('sha256', env.razorpayKeySecret).update('order_MobileFixture|pay_MobileFixture').digest('hex') };
+    assert.equal((await post('/api/billing/checkout/verify', { ...checkoutResponse, razorpay_order_id: 'order_Other' })).status, 400);
+    assert.equal((await post('/api/billing/checkout/verify', { ...checkoutResponse, razorpay_signature: '0'.repeat(64) })).status, 400);
+    assert.equal((await post('/api/billing/checkout/verify', checkoutResponse)).status, 200);
+    const paidUntil = +(await User.findById(mobileOrder.user)).subscription.currentPeriodEnd;
+    assert.equal((await post('/api/billing/checkout/verify', checkoutResponse)).status, 200);
+    assert.equal(+(await User.findById(mobileOrder.user)).subscription.currentPeriodEnd, paidUntil);
+    assert.equal((await post('/api/billing/orders', { mobileCheckout: true }, verifiedAuth)).status, 409);
     assert.equal((await post('/api/auth/otp/verify', { email: 'auth@example.test', code: otpCode })).status, 400, 'OTP is single use');
     assert.equal((await post('/api/auth/login', { email: ' AUTH@example.test ', password: 'password123' })).status, 200);
     const owner = await User.create({ name: 'Quota', email: 'quota@example.test', passwordHash: 'test', trial: { scanLimit: 1, expiresAt: new Date(Date.now() + 100000) } });

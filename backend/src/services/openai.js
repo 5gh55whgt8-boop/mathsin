@@ -121,7 +121,8 @@ export function createAiService({ config = env, fetchImpl = globalThis.fetch, di
       const providerRetryMs = (parseFloat(retryInfo?.retryDelay) || 0) * 1000;
       const retryMs = Math.min(60000, Math.max(1000, retryAfterMs(response), providerRetryMs));
       if (transient && response.status !== 429 && attempt < config.ocrMaxRetries) {
-        const exponentialMs = Math.min(60000, 500 * (2 ** attempt));
+        const baseDelayMs = response.status === 503 ? 2000 : 500;
+        const exponentialMs = Math.min(60000, baseDelayMs * (2 ** attempt));
         await sleep(Math.max(exponentialMs, retryMs), signal);
         continue;
       }
@@ -165,12 +166,20 @@ export function createAiService({ config = env, fetchImpl = globalThis.fetch, di
       } catch (error) {
         signal.throwIfAborted();
         lastError = error;
+        if (error.providerCode || error.code === 'OCR_CONNECTION') {
+          console.warn('[ai] Gemini generation failed', {
+            model: candidate.model,
+            code: error.providerCode || error.code,
+            status: error.providerStatus,
+            mimeType: media?.mimeType,
+            inlineBytes: media ? Buffer.byteLength(media.data, 'base64') : 0
+          });
+        }
         if (error.providerCode === 'INVALID_REQUEST' || error.code === 'OCR_CONNECTION') throw error;
         if (error.providerCode === 'SERVER_ERROR' || error.providerStatus === 408) failedModels.add(candidate.model);
         if (['OCR_INVALID_RESPONSE', 'OCR_COVERAGE', 'OCR_TRUNCATED', 'OCR_EMPTY'].includes(error.code) && error.providerStatus === undefined) {
           throw error;
         }
-        console.warn(`[ai] Gemini candidate unavailable: model=${candidate.model}, code=${error.providerCode || error.code || 'UNKNOWN'}, status=${error.providerStatus || 'n/a'}`);
       } finally {
         state.inFlight -= 1;
       }

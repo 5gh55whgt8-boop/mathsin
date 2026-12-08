@@ -31,14 +31,15 @@ test('HTTP import/store/reconnect/authenticated preview/edited reconstruction/or
   const uri = mongo.getUri();
   let server;
   const fetchHttp = globalThis.fetch;
-  const oldKeys = env.geminiKeys, oldModels = env.geminiModels;
+  const { geminiKeys: oldKeys, geminiTextModels: oldTextModels, geminiVisionModels: oldVisionModels } = env;
   try {
     await mongoose.connect(uri);
-    env.geminiKeys = ['fixture-only']; env.geminiModels = ['fixture-only'];
+    env.geminiKeys = ['fixture-only']; env.geminiTextModels = ['fixture-only']; env.geminiVisionModels = ['fixture-only'];
     // Only the external provider is stubbed. Rendering, routes, auth, BSON,
     // GridFS, persistence across reconnect, crops and PDFs are real.
     globalThis.fetch = async (url, options) => {
       assert.ok(String(url).startsWith('https://generativelanguage.googleapis.com/'));
+      if (options.method === 'GET') return { ok: true, json: async () => ({ supportedGenerationMethods: ['generateContent'] }) };
       const body = JSON.parse(options.body);
       const prompt = body.contents[0].parts.find(p => p.text)?.text || '';
       const textOnly = prompt.includes('This source is text only.');
@@ -66,6 +67,11 @@ test('HTTP import/store/reconnect/authenticated preview/edited reconstruction/or
     assert.deepEqual(await (await request('/api/scans/capabilities')).json(), { visualDocumentVersion: 2 });
     assert.equal((await request('/api/scans/capabilities', {}, null)).status, 401);
     const source = await sourcePdf();
+    const artifacts = process.env.MATHLENS_EXPORT_ARTIFACTS;
+    if (artifacts) {
+      await fs.mkdir(artifacts, { recursive: true });
+      await fs.writeFile(path.join(artifacts, 'MathLens-source.pdf'), source);
+    }
     const form = new FormData(); form.append('file', new Blob([source], { type: 'application/pdf' }), 'paper.pdf');
     const imported = await request('/api/scans/document', { method: 'POST', body: form });
     const payload = await imported.json();
@@ -84,6 +90,7 @@ test('HTTP import/store/reconnect/authenticated preview/edited reconstruction/or
       assert.equal(word.status, 200);
       assert.match(word.headers.get('content-type'), /wordprocessingml/);
       const wordBytes = Buffer.from(await word.arrayBuffer());
+      if (artifacts) await fs.writeFile(path.join(artifacts, 'MathLens-sample.docx'), wordBytes);
       const JSZip = (await import('jszip')).default;
       const zip = await JSZip.loadAsync(wordBytes);
       assert.equal(Object.keys(zip.files).filter(name => /^word\/media\/.*\.png$/.test(name)).length, 2);
@@ -165,6 +172,7 @@ test('HTTP import/store/reconnect/authenticated preview/edited reconstruction/or
     const reconstructed = await request(`/api/exports/${id}/pdf`);
     assert.equal(reconstructed.status, 200);
     const output = Buffer.from(await reconstructed.arrayBuffer());
+    if (artifacts) await fs.writeFile(path.join(artifacts, 'MathLens-sample.pdf'), output);
     const pdf = await PDFDocument.load(output);
     assert.equal(pdf.getPageCount(), 2);
     const images = pdf.context.enumerateIndirectObjects().filter(([, obj]) => obj instanceof PDFRawStream && obj.dict.get(PDFName.of('Subtype'))?.toString() === '/Image');
@@ -177,6 +185,7 @@ test('HTTP import/store/reconnect/authenticated preview/edited reconstruction/or
       const { stdout } = await promisify(execFile)(textTool, ['-enc', 'UTF-8', file, '-']);
       assert.ok(stdout.includes('Describe'));
       assert.ok(!stdout.includes('Identify'));
+      assert.doesNotMatch(stdout, /\\(?:frac|sqrt|begin|alpha|beta|cap|cup|int)\b|`{3}/);
       for (const symbol of ['\u2229', '\u222a', '\u2208', '\u2209', '\u2205', '\u221a', '\u2211', '\u222b', '\u03c0', '\u00b2', '\u2081']) assert.ok(stdout.includes(symbol), `PDF must retain ${symbol}`);
     } finally { await fs.rm(temp, { recursive: true, force: true }); }
     await files().deleteOne({ _id: new mongoose.Types.ObjectId(scan.visual.assets[0].fileId) });
@@ -190,7 +199,9 @@ test('HTTP import/store/reconnect/authenticated preview/edited reconstruction/or
     assert.equal(await Scan.countDocuments(), 0);
   } finally {
     globalThis.fetch = fetchHttp;
-    env.geminiKeys = oldKeys; env.geminiModels = oldModels;
+    env.geminiKeys = oldKeys;
+    env.geminiTextModels = oldTextModels;
+    env.geminiVisionModels = oldVisionModels;
     if (server) await new Promise(resolve => server.close(resolve));
     await mongoose.disconnect(); await mongo.stop();
   }

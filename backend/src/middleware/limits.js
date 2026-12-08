@@ -2,6 +2,7 @@ import { rateLimit } from 'express-rate-limit';
 import { randomUUID } from 'node:crypto';
 import User from '../models/User.js';
 import { env } from '../config/env.js';
+import { hasUnlimitedAccess } from '../services/entitlements.js';
 
 export const authLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false,
   message: { error: 'Too many sign-in attempts. Try again in 15 minutes.' } });
@@ -24,8 +25,7 @@ export function processingCapacity(max = 2) {
 
 export function requireAiAccess(req, res, next) {
   // A user can still solve an already saved scan after using the last trial scan.
-  const unlimited = req.user.role === 'admin' || req.user.plan === 'institution' ||
-    (req.user.subscription?.status === 'active' && req.user.subscription.currentPeriodEnd > new Date());
+  const unlimited = hasUnlimitedAccess(req.user);
   if (!unlimited && req.user.trial?.expiresAt <= new Date()) return res.status(402).json({ error: 'Your trial has ended. Choose a plan to continue.' });
   next();
 }
