@@ -35,7 +35,7 @@ function formatDate(value) {
   }).format(new Date(value));
 }
 
-function LibraryCard({ item, onOpen }) {
+function HistoryCard({ item, onOpen }) {
   const [expanded, setExpanded] = useState(false);
   const isLocal = item.provider === 'mlkit' || item.ocrSource === 'mlkit' || item.recognitionMode === 'local';
   const typeLabel = isLocal ? 'Fast OCR' : item.sourceType === 'image' ? 'Equation' : item.sourceType === 'pdf' ? 'PDF' : 'Document';
@@ -150,7 +150,7 @@ export default function HistoryScreen({ navigation }) {
       setItems(current => nextPage === 1 ? response.data.items || [] : [...current, ...response.data.items]);
       setPage(nextPage); setPages(response.data.pages || 1);
     } catch (loadError) {
-      setError(loadError.response?.data?.error || 'Could not load scan library.');
+      setError(loadError.response?.data?.error || 'Could not load scan history.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -194,7 +194,7 @@ export default function HistoryScreen({ navigation }) {
         ListHeaderComponent={(
           <View style={styles.header}>
             <View style={styles.heading}>
-              <AppText variant="title">Mathematical Library</AppText>
+              <AppText variant="title">Scan history</AppText>
               <Muted>{items.length} digitized {items.length === 1 ? 'item' : 'items'} synced to your workspace.</Muted>
             </View>
             <Input
@@ -214,18 +214,18 @@ export default function HistoryScreen({ navigation }) {
         ListFooterComponent={page < pages ? <Button title="Load more scans" loading={loading} onPress={() => load(false, page + 1)} variant="secondary" /> : null}
         ListEmptyComponent={loading ? (
           <View style={styles.loader}>
-            <Skeleton lines={3} height={94} label="Loading scan library" />
-            <Muted>Loading library records…</Muted>
+            <Skeleton lines={3} height={94} label="Loading scan history" />
+            <Muted>Loading scan history…</Muted>
           </View>
         ) : (
           <EmptyState
-            icon={query ? 'search-outline' : 'library-outline'}
-            title={query ? 'No matching scans' : 'Your library is empty'}
+            icon={query ? 'search-outline' : 'time-outline'}
+            title={query ? 'No matching scans' : 'Your scan history is empty'}
             message={query ? 'Try another keyword or expression snippet.' : 'Equations and documents you scan will be organized here.'}
           />
         )}
         renderItem={({ item }) => (
-          <LibraryCard
+          <HistoryCard
             item={item}
             onOpen={() => navigation.navigate('Result', { scan: item })}
           />

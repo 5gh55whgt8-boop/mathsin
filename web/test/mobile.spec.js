@@ -55,9 +55,13 @@ test('mobile keeps Scan centered and refreshes real billing states on Profile', 
     const box = await scan.boundingBox();
     expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThanOrEqual(2);
     expect(box.height).toBeGreaterThanOrEqual(44);
-    const label = await scan.getByText('Scan', { exact: true }).boundingBox();
-    expect(label.y + label.height).toBeLessThanOrEqual(box.y + box.height);
+    const circle = await scan.getByTestId('scan-tab-icon').first().boundingBox();
+    expect(circle.width).toBeGreaterThanOrEqual(48);
+    expect(Math.abs(circle.width - circle.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(circle.x + circle.width / 2 - width / 2)).toBeLessThanOrEqual(2);
+    expect(circle.y + circle.height).toBeLessThanOrEqual(box.y + box.height);
   }
+  await expect(scan.getByText('Scan', { exact: true })).toHaveCount(0);
   await scan.click();
   await expect(page.getByText('Capture & Analyze')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('scan-navigation.png') });
@@ -76,7 +80,7 @@ test('mobile keeps Scan centered and refreshes real billing states on Profile', 
 });
 
 async function openResult(page) {
-  await page.getByRole('tab', { name: /Library|History/ }).click();
+  await page.getByRole('tab', { name: /^History\b/ }).click();
   await page.getByRole('button', { name: 'Open Manager review worksheet', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Original page 1' })).toBeVisible();
 }
@@ -163,7 +167,7 @@ test('mobile preview pagination, AI, Word download and expired-session recovery'
   expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull();
   expect(errors).toEqual([]);
 });
-test('Expo mobile UI smoke at 360px: login, home, library, analytics and profile', async ({ page }) => {
+test('Expo mobile UI smoke at 360px: login, home, history, analytics and profile', async ({ page }) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({ width: 360, height: 800 });
   await page.route('**/api/**', async route => {
@@ -183,8 +187,8 @@ test('Expo mobile UI smoke at 360px: login, home, library, analytics and profile
   expect(tab.y + tab.height).toBeLessThanOrEqual(800);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/mobile-home-360.png', fullPage: true });
-  await page.getByRole('tab', { name: /Library|History/ }).click();
-  await expect(page.getByText('Your library is empty')).toBeVisible();
+  await page.getByRole('tab', { name: /^History\b/ }).click();
+  await expect(page.getByText('Your scan history is empty')).toBeVisible();
   await page.getByRole('tab', { name: /Workspace/ }).click();
   await expect(page.getByText('Workspace Analytics')).toBeVisible();
   await page.getByRole('tab', { name: /Profile/ }).click();

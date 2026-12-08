@@ -20,14 +20,13 @@ import WorkspaceScreen from '../screens/WorkspaceScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import ResultScreen from '../screens/ResultScreen';
 import { AppText, Brand } from '../components/UI';
-import { C, radius, shadows, spacing } from '../theme';
+import { C, radius, spacing } from '../theme';
 
 const Stack = createNativeStackNavigator();
 const Tabs = createBottomTabNavigator();
 
 const tabIcons = {
   Home: ['home', 'home-outline'],
-  Scan: ['scan', 'scan-outline'],
   History: ['time', 'time-outline'],
   Workspace: ['grid', 'grid-outline'],
   Profile: ['person', 'person-outline'],
@@ -40,11 +39,11 @@ function HeaderBrand() {
 function ScanTabIcon({ focused }) {
   const reducedMotion = useReducedMotion();
   const motion = useAnimatedStyle(() => ({
-    transform: [{ scale: reducedMotion ? 1 : withTiming(focused ? 1.06 : 1, { duration: 150 }) }],
+    transform: [{ scale: reducedMotion ? 1 : withTiming(focused ? 1.04 : 1, { duration: 150 }) }],
   }), [focused, reducedMotion]);
   return (
-    <Animated.View style={[styles.scanIcon, focused && styles.scanIconFocused, motion]}>
-      <Ionicons name={focused ? 'scan' : 'scan-outline'} color={C.white} size={22} />
+    <Animated.View testID="scan-tab-icon" style={[styles.scanIcon, focused && styles.scanIconFocused, motion]}>
+      <Ionicons name="scan-outline" color={C.white} size={27} />
     </Animated.View>
   );
 }
@@ -60,28 +59,31 @@ function MainTabs() {
         headerTitleStyle: styles.headerTitle,
         headerTitle: route.name === 'Home' ? () => <HeaderBrand /> : undefined,
         headerTitleAlign: 'left',
-        tabBarActiveTintColor: C.primary,
-        tabBarInactiveTintColor: C.muted,
+        tabBarAccessibilityLabel: route.name,
+        tabBarActiveTintColor: C.white,
+        tabBarInactiveTintColor: C.borderStrong,
+        tabBarLabelPosition: 'below-icon',
         tabBarLabelStyle: styles.tabLabel,
         tabBarStyle: [
           styles.tabBar,
           {
-            height: 68 + insets.bottom,
+            height: 72 + insets.bottom,
             paddingBottom: Math.max(insets.bottom, 6),
           },
         ],
         tabBarItemStyle: styles.tabBarItem,
         tabBarHideOnKeyboard: true,
         tabBarIcon: ({ focused, color }) => {
-          const [filled, outline] = tabIcons[route.name] || ['ellipse', 'ellipse-outline'];
           if (route.name === 'Scan') return <ScanTabIcon focused={focused} />;
+          const [filled, outline] = tabIcons[route.name];
           return <Ionicons name={focused ? filled : outline} color={color} size={22} />;
         },
       })}
     >
       <Tabs.Screen name="Home" component={HomeScreen} options={{ title: 'Home' }} />
-      <Tabs.Screen name="History" component={HistoryScreen} options={{ title: 'Library' }} />
-      <Tabs.Screen name="Scan" component={ScanScreen} options={{ title: 'Scan', tabBarAccessibilityLabel: 'Scan, primary action' }}
+      <Tabs.Screen name="History" component={HistoryScreen} options={{ title: 'History' }} />
+      <Tabs.Screen name="Scan" component={ScanScreen}
+        options={{ title: 'Scan', tabBarAccessibilityLabel: 'Scan, primary action', tabBarLabel: () => null, tabBarIconStyle: styles.scanIconSlot }}
         listeners={{ tabPress: () => { if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {}); } }} />
       <Tabs.Screen name="Workspace" component={WorkspaceScreen} options={{ title: 'Workspace' }} />
       <Tabs.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profile' }} />
@@ -169,10 +171,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   tabBar: {
-    backgroundColor: C.surface,
+    backgroundColor: C.navy,
     borderTopWidth: 1,
-    borderTopColor: C.border,
-    paddingTop: 2,
+    borderTopColor: C.navySoft,
+    paddingTop: 4,
     paddingHorizontal: 8,
   },
   tabLabel: {
@@ -183,13 +185,22 @@ const styles = StyleSheet.create({
   tabBarItem: {
     paddingVertical: 0,
   },
+  scanIconSlot: {
+    width: 52,
+    height: 52,
+  },
   scanIcon: {
-    width: 45, height: 34, borderRadius: radius.lg,
-    justifyContent: 'center', alignItems: 'center', backgroundColor: C.primaryDark,
-    ...shadows.card,
+    width: 50,
+    height: 50,
+    borderRadius: radius.full,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: C.primary,
   },
   scanIconFocused: {
-    backgroundColor: C.navy,
+    backgroundColor: C.primaryDark,
+    borderWidth: 2,
+    borderColor: C.primaryLight,
   },
   loading: {
     flex: 1,

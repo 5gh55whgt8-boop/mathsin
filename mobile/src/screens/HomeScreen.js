@@ -219,11 +219,11 @@ export default function HomeScreen({ navigation }) {
 
         {/* Recent Scans */}
         <SectionHeader
-          title="Recent library activity"
+          title="Recent scans"
           subtitle="Your latest digitized equations and files."
           action={
             <Button
-              title="View library"
+              title="View history"
               icon="arrow-forward"
               variant="ghost"
               size="sm"
