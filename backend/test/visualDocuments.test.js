@@ -88,6 +88,14 @@ test('a mixed page with uncertain positioning appears once in both exports', asy
   assert.equal(Object.keys(zip.files).filter(name => /^word\/media\/[^/]+\.png$/.test(name)).length, 1);
 });
 
+test('partial diagram matches retain the entire page', async () => {
+  const parsed = twoPageResult();
+  parsed.blocks[0].text += '\n[Diagram description: An additional graph.]';
+  const visual = await extractVisualAssets([await pagePng()], parsed, () => 'one-crop');
+  assert.equal(visual.assets.length, 1);
+  assert.equal(visual.pages[0].fallback, true);
+});
+
 test('unsafe boxes and invalid block indices are not accepted as cropped associations', () => {
   const good = transcript().visualRegions[0];
   assert.equal(validRegion(good), true);

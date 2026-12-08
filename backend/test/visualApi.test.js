@@ -10,6 +10,7 @@ import { ensureScanIndexes } from '../src/services/scanIndexes.js';
 import { once } from 'node:events';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
+import PDFKit from 'pdfkit';
 import { PDFDocument, PDFRawStream, PDFName } from 'pdf-lib';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { sourcePdf, transcript, pagePng } from './fixtures/mathPaper.js';
@@ -66,6 +67,19 @@ test('HTTP import/store/reconnect/authenticated preview/edited reconstruction/or
     assert.equal((await (await request('/health')).json()).features.visualDocuments, 2);
     assert.deepEqual(await (await request('/api/scans/capabilities')).json(), { visualDocumentVersion: 2 });
     assert.equal((await request('/api/scans/capabilities', {}, null)).status, 401);
+    const legacy = new PDFKit();
+    const legacyChunks = [];
+    legacy.on('data', chunk => legacyChunks.push(chunk));
+    const legacyEnd = once(legacy, 'end');
+    legacy.text('AI extracted text').text('[Diagram description: Overlapping sets.]');
+    legacy.end();
+    await legacyEnd;
+    const legacyForm = new FormData();
+    legacyForm.append('file', new Blob(legacyChunks, { type: 'application/pdf' }), 'old-export.pdf');
+    const rejectedLegacy = await request('/api/scans/document', { method: 'POST', body: legacyForm });
+    assert.equal(rejectedLegacy.status, 422);
+    assert.equal((await rejectedLegacy.json()).code, 'VISUAL_LEGACY_TEXT_EXPORT');
+    assert.equal((await User.findById(owner._id)).usage.scans, 0);
     const source = await sourcePdf();
     const artifacts = process.env.MATHLENS_EXPORT_ARTIFACTS;
     if (artifacts) {

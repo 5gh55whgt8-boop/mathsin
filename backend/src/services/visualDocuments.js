@@ -17,13 +17,38 @@ import mongoose from 'mongoose';
 import sharp from 'sharp';
 import { pathToFileURL } from 'node:url';
 import { env } from '../config/env.js';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { validateDocx } from './validateDocx.js';
 
 const exec = promisify(execFile);
 const MAX_PAGES = 12;
 const error = (message, code, status) =>
   Object.assign(new Error(message), { code, status });
+
+export function describedDiagramCount(block) {
+  const markers = String(block.text || '').match(/\[Diagram description:/gi)?.length || 0;
+  return Math.max(markers, block.type === 'diagram' ? 1 : 0);
+}
+
+export async function rejectLegacyTextExport(pdfPath) {
+  let pdf;
+  try { pdf = await PDFDocument.load(await fs.readFile(pdfPath), { updateMetadata: false }); }
+  catch { return; } // The OCR reader reports malformed or encrypted PDFs.
+  if (pdf.getCreator() !== 'PDFKit') return;
+  if (pdf.context.enumerateIndirectObjects().some(([, value]) =>
+    value instanceof PDFRawStream && value.dict.get(PDFName.of('Subtype'))?.toString() === '/Image')) return;
+
+  const poppler = process.env.PDFTOPPM_BIN || 'pdftoppm';
+  const textTool = poppler.replace(/pdftoppm(\.exe)?$/i, 'pdftotext$1');
+  let text;
+  try {
+    ({ stdout: text } = await exec(textTool === poppler ? 'pdftotext' : textTool,
+      ['-enc', 'UTF-8', pdfPath, '-'], { timeout: 5000, maxBuffer: 1024 * 1024, windowsHide: true }));
+  } catch { return; }
+  if (/^AI extracted text\s*$/im.test(text) && describedDiagramCount({ text })) {
+    throw error('This PDF is a text-only MathLens export. It contains diagram descriptions but no original images. Import the original question paper to preserve its diagrams.', 'VISUAL_LEGACY_TEXT_EXPORT', 422);
+  }
+}
 
 export async function docxToVisualPdf(docxPath) {
   await validateDocx(docxPath);
@@ -420,8 +445,8 @@ export async function extractVisualAssets(previews, parsed, saveAsset) {
     const blocks = (parsed.blocks || []).filter(b => (b.page || 1) === number);
     const regions = Array.isArray(info?.visualRegions) ? info.visualRegions : [];
     if (regions.length > 100) throw error('Too many visual regions on one page.', 'VISUAL_REGION_LIMIT', 413);
-    const descriptions = blocks.some(b => b.type === 'diagram' || /\[Diagram description:/i.test(b.text || ''));
-    let fallback = info?.detection !== 'complete' || (descriptions && !regions.length);
+    const descriptions = blocks.reduce((sum, block) => sum + describedDiagramCount(block), 0);
+    let fallback = info?.detection !== 'complete' || descriptions > regions.length;
     const { width, height } = await sharp(previews[index], { limitInputPixels: 40_000_000 }).metadata();
     for (let regionIndex = 0; regionIndex < regions.length; regionIndex++) {
       const region = regions[regionIndex];

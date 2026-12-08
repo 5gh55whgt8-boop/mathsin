@@ -17,7 +17,8 @@ import {
   saveVisualPdf,
   deleteVisualFiles,
   streamVisualPage,
-  visualPdfBytes
+  visualPdfBytes,
+  rejectLegacyTextExport
 } from '../services/visualDocuments.js';
 
 const uploadDir = path.resolve('uploads');
@@ -465,6 +466,7 @@ router.post(
       let result;
 
       if (kind === 'pdf') {
+        await rejectLegacyTextExport(req.file.path);
         result = await scanFile(
           req.file.path,
           'application/pdf',
