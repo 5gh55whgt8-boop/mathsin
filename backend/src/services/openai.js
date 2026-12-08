@@ -2,6 +2,7 @@ import fs from 'fs/promises';
 import { env } from '../config/env.js';
 import { parseJsonLoose } from '../utils/json.js';
 import { splitPdfIntoPages } from './pdfPages.js';
+import { classifyGeminiError, createModelDiscovery, geminiRequest, isContentModel } from './gemini.js';
 import { ocrSchema, transcriptionRules, visualRegionRules, validateTranscript, validateReview, formatTranscript, mergePageResults, ocrError } from './ocrFormat.js';
 
 export function readGeminiResponse(payload) {
@@ -39,13 +40,16 @@ function retryAfterMs(response) {
 }
 
 // Inject clients for deterministic tests without sending documents to providers.
-export function createAiService({ config = env, fetchImpl = globalThis.fetch, client, sleep = pause } = {}) {
+export function createAiService({ config = env, fetchImpl = globalThis.fetch, discoverModel, sleep = pause } = {}) {
   const keys = [...new Set((config.geminiKeys || (config.geminiKey ? [config.geminiKey] : []))
     .flatMap(value => String(value || '').split(/[,\r\n;]+/)).map(value => value.trim()).filter(Boolean))];
-  const models = [...new Set((config.geminiModels || (config.geminiModel ? [config.geminiModel] : []))
+  const configuredModels = config.geminiModels || (config.geminiModel ? [config.geminiModel] : []);
+  const contentModels = models => [...new Set(models
     .flatMap(value => String(value || '').split(/[,\r\n;]+/))
     .map(value => value.trim().replace(/^models\//i, ''))
-    .filter(Boolean))];
+    .filter(model => model && isContentModel(model)))];
+  const textModels = contentModels(config.geminiTextModels || configuredModels);
+  const visionModels = contentModels(config.geminiVisionModels || configuredModels);
   const unavailableUntil = new Map();
   const keyState = new Map(keys.map(key => [key, { unavailableUntil: 0, inFlight: 0 }]));
 
@@ -58,13 +62,13 @@ export function createAiService({ config = env, fetchImpl = globalThis.fetch, cl
     return result;
   }
 
-  function candidateOrder() {
+  function candidateOrder(models) {
     const now = Date.now();
     const availableKeys = shuffled(keys.filter(key => (keyState.get(key)?.unavailableUntil || 0) <= now))
       .sort((left, right) => (
         (keyState.get(left)?.inFlight || 0) - (keyState.get(right)?.inFlight || 0)
       ));
-    return availableKeys.flatMap(key => shuffled(models).map(model => ({ key, model })));
+    return availableKeys.flatMap(key => models.map(model => ({ key, model })));
   }
 
   function reserveCandidate(candidate) {
@@ -72,18 +76,17 @@ export function createAiService({ config = env, fetchImpl = globalThis.fetch, cl
     const candidateId = `${candidate.key}:${candidate.model}`;
     const now = Date.now();
     if (!state || state.unavailableUntil > now || (unavailableUntil.get(candidateId) || 0) > now) return null;
-    const hasIdleKey = keys.some(key => {
-      const other = keyState.get(key);
-      return other && other.inFlight === 0 && other.unavailableUntil <= now;
-    });
-    if (hasIdleKey && state.inFlight > 0) return null;
     state.inFlight += 1;
     return state;
   }
 
-  function markKeyUnavailable(key, durationMs) {
+  function markKeyUnavailable(key, durationMs, reason) {
     const state = keyState.get(key);
-    if (state) state.unavailableUntil = Math.max(state.unavailableUntil, Date.now() + durationMs);
+    const until = Date.now() + durationMs;
+    if (state && until >= state.unavailableUntil) {
+      state.unavailableUntil = until;
+      state.reason = reason;
+    }
   }
 
   async function gemini(parts, schema, signal, candidate) {
@@ -96,18 +99,14 @@ export function createAiService({ config = env, fetchImpl = globalThis.fetch, cl
       let response;
       let payload;
       try {
-        response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidate.model)}:generateContent`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': candidate.key },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts }],
-            generationConfig: {
-              maxOutputTokens: 32768,
-              ...(schema ? { responseMimeType: 'application/json', responseJsonSchema: schema, mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {})
-            }
-          }),
+        ({ response, payload } = await geminiRequest(fetchImpl, {
+          ...candidate, parts,
+          generationConfig: {
+            maxOutputTokens: 32768,
+            ...(schema ? { responseMimeType: 'application/json', responseJsonSchema: schema, mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {})
+          },
           signal: AbortSignal.any([signal, AbortSignal.timeout(config.ocrTimeoutMs)])
-        });
-        payload = await response.json();
+        }));
       } catch (error) {
         signal.throwIfAborted();
         if (attempt < config.ocrMaxRetries) { await sleep(750 * (attempt + 1), signal); continue; }
@@ -115,71 +114,71 @@ export function createAiService({ config = env, fetchImpl = globalThis.fetch, cl
       }
       if (response.ok) return { text: readGeminiResponse(payload), rawId: payload.responseId, model: candidate.model };
 
-      const details = payload?.error?.details || [];
-      const dailyQuota = details.some(detail => (detail.violations || []).some(violation => /perday|daily/i.test(violation.quotaId || '')));
+      const details = Array.isArray(payload?.error?.details) ? payload.error.details : [];
+      const providerCode = classifyGeminiError(response.status, payload?.error);
       const transient = [408, 429, 500, 502, 503, 504].includes(response.status);
       const retryInfo = details.find(detail => String(detail['@type']).endsWith('RetryInfo'));
       const providerRetryMs = (parseFloat(retryInfo?.retryDelay) || 0) * 1000;
       const retryMs = Math.min(60000, Math.max(1000, retryAfterMs(response), providerRetryMs));
-      if (transient && response.status !== 429 && !dailyQuota && attempt < config.ocrMaxRetries) {
+      if (transient && response.status !== 429 && attempt < config.ocrMaxRetries) {
         const exponentialMs = Math.min(60000, 500 * (2 ** attempt));
         await sleep(Math.max(exponentialMs, retryMs), signal);
         continue;
       }
-      console.warn(`[ai] Gemini unavailable: status=${response.status}, dailyQuota=${dailyQuota}`);
       if (response.status === 429) {
-        const cooldownMs = dailyQuota ? Math.max(5 * 60 * 1000, retryMs) : retryMs;
+        const cooldownMs = providerCode === 'QUOTA_EXCEEDED' ? Math.max(5 * 60 * 1000, retryMs) : retryMs;
         unavailableUntil.set(candidateId, Date.now() + cooldownMs);
-        markKeyUnavailable(candidate.key, cooldownMs);
+        markKeyUnavailable(candidate.key, cooldownMs, providerCode);
         throw ocrError('Scanner capacity is temporarily unavailable. Please try again later.', 'OCR_PROVIDER_QUOTA', 503, {
-          providerStatus: response.status
+          providerStatus: response.status, providerCode
         });
       }
-      if ([400, 401, 403, 404].includes(response.status)) {
-        // A 400 is usually specific to THIS request (an unreadable page, an oversized
-        // payload). Cooling the key/model down for it would make one bad document
-        // break every following scan for an hour. Only cool down when the key itself
-        // is rejected (Gemini reports a bad key as HTTP 400 / API_KEY_INVALID).
-        const badKey = [401, 403].includes(response.status)
-          || details.some(detail => detail.reason === 'API_KEY_INVALID')
-          || /api key/i.test(payload?.error?.message || '');
-        if (badKey) {
-          const cooldownMs = 15 * 60 * 1000;
-          unavailableUntil.set(candidateId, Date.now() + cooldownMs);
-          markKeyUnavailable(candidate.key, cooldownMs);
-        } else if (response.status === 404) {
-          unavailableUntil.set(candidateId, Date.now() + 15 * 60 * 1000); // model not found
-        }
+      if (providerCode === 'INVALID_KEY') markKeyUnavailable(candidate.key, Infinity, providerCode);
+      if (['UNAUTHORIZED', 'FORBIDDEN'].includes(providerCode)) markKeyUnavailable(candidate.key, 15 * 60 * 1000, providerCode);
+      if (response.status === 404 || providerCode === 'MODEL_UNAVAILABLE') {
+        unavailableUntil.set(candidateId, Date.now() + 15 * 60 * 1000);
       }
       throw ocrError('The scanner service is unavailable. Please try again later.', 'OCR_PROVIDER_UNAVAILABLE', 503, {
-        providerStatus: response.status
+        providerStatus: response.status, providerCode
       });
     }
   }
 
   async function generate({ prompt, media, schema, validate, signal }) {
     let lastError;
-    for (const candidate of candidateOrder()) {
+    const failedModels = new Set();
+    for (const candidate of candidateOrder(media ? visionModels : textModels)) {
+      if (failedModels.has(candidate.model)) continue;
       // Claim the key immediately before the first await. This prevents
       // concurrent scans from selecting the same least-busy key.
       const state = reserveCandidate(candidate);
       if (!state) continue;
       try {
+        if (await discoverModel?.(candidate) === false) {
+          throw ocrError('This configured model does not support content generation.', 'OCR_PROVIDER_UNAVAILABLE', 503, {
+            providerCode: 'MODEL_UNAVAILABLE'
+          });
+        }
         const parts = [...(media ? [{ inlineData: { mimeType: media.mimeType, data: media.data } }] : []), { text: prompt }];
         const result = await gemini(parts, schema, signal, candidate);
         return { ...result, parsed: validate?.(parseJsonLoose(result.text)), provider: 'gemini' };
       } catch (error) {
         signal.throwIfAborted();
         lastError = error;
+        if (error.providerCode === 'INVALID_REQUEST' || error.code === 'OCR_CONNECTION') throw error;
+        if (error.providerCode === 'SERVER_ERROR' || error.providerStatus === 408) failedModels.add(candidate.model);
         if (['OCR_INVALID_RESPONSE', 'OCR_COVERAGE', 'OCR_TRUNCATED', 'OCR_EMPTY'].includes(error.code) && error.providerStatus === undefined) {
           throw error;
         }
-        console.warn(`[ai] Gemini candidate unavailable: model=${candidate.model}, code=${error.code || 'CONNECTION'}, status=${error.status || 'n/a'}, providerStatus=${error.providerStatus || 'n/a'}, message=${error.message || 'unknown'}. Trying another candidate.`);
+        console.warn(`[ai] Gemini candidate unavailable: model=${candidate.model}, code=${error.providerCode || error.code || 'UNKNOWN'}, status=${error.providerStatus || 'n/a'}`);
       } finally {
         state.inFlight -= 1;
       }
     }
-    if (!lastError && keys.length) throw ocrError('Scanner capacity is temporarily unavailable. Please try again later.', 'OCR_PROVIDER_QUOTA', 503);
+    if (!lastError && [...keyState.values()].some(state =>
+      state.unavailableUntil > Date.now() && ['QUOTA_EXCEEDED', 'RATE_LIMITED'].includes(state.reason))) {
+      throw ocrError('Scanner capacity is temporarily unavailable. Please try again later.', 'OCR_PROVIDER_QUOTA', 503);
+    }
     if (lastError?.code?.startsWith('OCR_')) throw lastError;
     throw ocrError('The scanner is unavailable. Please contact support or try again later.', 'OCR_PROVIDER_UNAVAILABLE', 503);
   }
@@ -321,5 +320,5 @@ Never use Markdown markers inside an equation.`;
   };
 }
 
-const service = createAiService();
+const service = createAiService({ discoverModel: createModelDiscovery() });
 export const { scanImage, scanFile, scanText, aiAction } = service;

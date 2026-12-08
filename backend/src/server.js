@@ -47,6 +47,11 @@ app.get('/health', (req, res) => {
     ok: true,
     app: env.appName,
     features: { visualDocuments: 2 },
+    gemini: {
+      configuredKeys: env.geminiKeys.length,
+      preferredTextModel: env.geminiTextModels[0],
+      preferredVisionModel: env.geminiVisionModels[0]
+    },
     env: env.nodeEnv,
     time: new Date().toISOString()
   });

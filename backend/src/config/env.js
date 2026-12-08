@@ -26,6 +26,7 @@ const geminiModels = listSetting(
   ...Array.from({ length: 5 }, (_, index) => process.env[`GEMINI_OCR_MODEL_${index + 1}`]),
   process.env.GEMINI_OCR_MODEL
 ).map(model => model.replace(/^models\//i, ''));
+const defaultGeminiModels = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
 
 if (!geminiKeys.length) console.warn('[env] Missing Gemini API keys. Set GEMINI_API_KEYS or GEMINI_API_KEY_1..N.');
 for (const key of required) {
@@ -47,7 +48,9 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   maxFileSize: Number(process.env.MAX_FILE_SIZE || 20 * 1024 * 1024),
   geminiKeys: [...new Set(geminiKeys)],
-  geminiModels: [...new Set(geminiModels.length ? geminiModels : ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite'])],
+  geminiModels: [...new Set(geminiModels.length ? geminiModels : defaultGeminiModels)],
+  geminiTextModels: [...new Set(listSetting(process.env.GEMINI_TEXT_MODEL, geminiModels.length ? geminiModels.join(',') : defaultGeminiModels.join(',')))],
+  geminiVisionModels: [...new Set(listSetting(process.env.GEMINI_VISION_MODEL, geminiModels.length ? geminiModels.join(',') : defaultGeminiModels.join(',')))],
   ocrTimeoutMs: integerSetting('OCR_TIMEOUT_MS', 90000, 10000, 180000),
   ocrMaxRetries: integerSetting('OCR_MAX_RETRIES', 2, 0, 3),
   ocrConcurrency: integerSetting('OCR_CONCURRENCY', 2, 1, 4),

@@ -183,7 +183,7 @@ test('model failure tries another configured model on the same key', async () =>
     config: { ...config, geminiKeys: ['key-a'], geminiModels: ['model-a', 'model-b'] },
     fetchImpl: async (url, request) => {
       requests.push(url);
-      if (requests.length === 1) return { ok: false, status: 400, json: async () => ({ error: { status: 'INVALID_ARGUMENT' } }) };
+      if (requests.length === 1) return { ok: false, status: 404, json: async () => ({ error: { status: 'NOT_FOUND' } }) };
       return reply(transcript());
     }
   });
@@ -191,6 +191,54 @@ test('model failure tries another configured model on the same key', async () =>
   assert.equal(result.provider, 'gemini');
   assert.equal(requests.length, 2);
   assert.notEqual(requests[0], requests[1]);
+});
+
+test('a malformed provider request does not rotate through keys or models', async () => {
+  let requests = 0;
+  const service = createAiService({
+    config: { ...config, geminiKeys: ['key-a', 'key-b'], geminiModels: ['model-a', 'model-b'] },
+    fetchImpl: async () => {
+      requests += 1;
+      return { ok: false, status: 400, json: async () => ({ error: { status: 'INVALID_ARGUMENT' } }) };
+    }
+  });
+  await assert.rejects(service.scanText('source'), { providerCode: 'INVALID_REQUEST' });
+  assert.equal(requests, 1);
+});
+
+test('an invalid credential stays disabled while healthy keys continue serving requests', async () => {
+  const requests = [];
+  const service = createAiService({
+    config: { ...config, geminiKeys: ['key-a', 'key-b'], geminiModels: ['model-a'] },
+    fetchImpl: async (_url, request) => {
+      const key = request.headers['x-goog-api-key'];
+      requests.push(key);
+      if (requests.length === 1) return {
+        ok: false, status: 400,
+        json: async () => ({ error: { details: [{ reason: 'API_KEY_INVALID' }] } })
+      };
+      return reply(transcript());
+    }
+  });
+  await service.scanText('first');
+  await service.scanText('second');
+  assert.notEqual(requests[0], requests[1]);
+  assert.deepEqual(requests.slice(1), [requests[1], requests[1]]);
+});
+
+test('model discovery skips a configured model without generateContent support', async () => {
+  const requests = [];
+  const service = createAiService({
+    config: { ...config, geminiVisionModels: ['vision-a'], geminiTextModels: ['text-a', 'text-b'] },
+    discoverModel: async ({ model }) => model !== 'text-a',
+    fetchImpl: async url => {
+      requests.push(url);
+      return reply('4');
+    }
+  });
+  const result = await service.aiAction({ action: 'solve', content: '2+2' });
+  assert.equal(result.model, 'text-b');
+  assert.equal(requests.length, 1);
 });
 
 test('concurrent OCR requests reserve different available keys', async () => {

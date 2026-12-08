@@ -129,11 +129,18 @@ The backend automatically ensures the configured admin account exists on startup
 Gemini is the only OCR provider. Configure five comma-separated keys in
 `GEMINI_API_KEYS` (or `GEMINI_API_KEY_1` through `GEMINI_API_KEY_5`; the
 singular `GEMINI_API_KEY` also accepts a comma-separated list) and the available
-models in `GEMINI_OCR_MODELS` (use `gemini-flash-lite-latest` with
-`gemini-3.5-flash-lite` as a fallback). Each request
-shuffles all key/model combinations uniformly. If a candidate reaches a quota
-limit, it is temporarily skipped and the request continues with another Gemini
-candidate; no OpenAI key is used.
+models in `GEMINI_OCR_MODELS` in fallback order. The default starts with
+`gemini-3.5-flash-lite`, followed by `gemini-flash-lite-latest`. Set
+`GEMINI_TEXT_MODEL` or `GEMINI_VISION_MODEL` to prioritize a different configured
+model for text or image/PDF requests. The backend rotates among available keys
+and checks model metadata before generation. Model access is verified by an
+actual generation request. Regular on-device OCR continues to use ML Kit.
+
+Run `npm --prefix backend run diagnose:gemini` to check each configured key
+against Google's model catalog and send a small math prompt and a synthetic
+image. This consumes provider quota. The report uses numbered key IDs and
+reports authentication, text generation, and image understanding separately.
+`GET /health` reports the configured key count without calling Gemini.
 
 ## APK / Android preview
 
