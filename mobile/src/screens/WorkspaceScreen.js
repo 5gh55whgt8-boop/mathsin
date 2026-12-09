@@ -1,3 +1,4 @@
+import { useAppearance, themedStyles } from '../theme/appearance';
 import Skeleton from '../components/Skeleton';
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -10,12 +11,12 @@ import {
   Card,
   Button,
   FeatureIcon,
-  Muted,
+  Muted, PressableScale,
   Screen,
   ScrollScreen,
   SectionHeader,
 } from '../components/UI';
-import { C, radius, spacing } from '../theme';
+import { radius, spacing } from '../theme';
 
 const statDefinitions = [
   ['scans', 'Total Scans', 'scan-outline', 'primary'],
@@ -24,7 +25,10 @@ const statDefinitions = [
   ['aiActions', 'AI Solves & Steps', 'sparkles-outline', 'primary'],
 ];
 
-export default function WorkspaceScreen() {
+export default function WorkspaceScreen({ navigation }) {
+  const styles = useStyles();
+  const { C } = useAppearance();
+  const [activeDay, setActiveDay] = useState(null);
   const [stats, setStats] = useState(null);
   const [error, setError] = useState('');
   const { width } = useWindowDimensions();
@@ -45,38 +49,16 @@ export default function WorkspaceScreen() {
   }, [load]));
 
   const valueFor = key => key === 'aiActions' ? stats?.usage?.aiActions || 0 : stats?.[key] || 0;
-  const plan = stats?.plan || 'Standard';
 
   return (
     <Screen>
       <ScrollScreen contentContainerStyle={styles.scrollContent}>
         <View style={styles.heading}>
           <AppText variant="title">Workspace Analytics</AppText>
-          <Muted>Overview of your mathematical database, operations, and account sync.</Muted>
+          <Muted>Your scans, saved formulas, and solved problems.</Muted>
         </View>
 
-        {/* Executive Plan Card */}
-        <Card tone="dark" style={styles.planCard}>
-          <View style={styles.planTop}>
-            <Badge label={`${plan.toUpperCase()} WORKSPACE`} tone="primary" icon="diamond-outline" />
-            <View style={styles.liveIndicator}>
-              <View style={styles.liveDot} />
-              <AppText variant="caption" color="white">CLOUD SYNC ACTIVE</AppText>
-            </View>
-          </View>
-          <View style={styles.planBody}>
-            <AppText variant="title" color="white">Mathematical Repository</AppText>
-            <AppText color="subtle" style={styles.planDescription}>
-              All scans, equation transcriptions, LaTeX code, and step-by-step solutions are synchronized securely.
-            </AppText>
-          </View>
-        </Card>
 
-        {/* Workspace Metrics */}
-        <SectionHeader
-          title="Productivity metrics"
-          subtitle="Real-time counts from your connected account."
-        />
 
         {!stats && !error ? (
           <Card style={styles.loadingCard}>
@@ -113,79 +95,32 @@ export default function WorkspaceScreen() {
           </View>
         ) : null}
 
-        {/* System & Architecture Integrity */}
-        <SectionHeader
-          title="System integrity & security"
-          subtitle="Enterprise-grade privacy for academic research."
-        />
-        <Card style={styles.healthCard}>
-          <View style={styles.healthRow}>
-            <FeatureIcon name="shield-checkmark-outline" tone="good" size={40} />
-            <View style={styles.healthCopy}>
-              <AppText variant="headline">Authenticated API Protection</AppText>
-              <Muted style={styles.healthSub}>End-to-end token validation ensures private scan libraries.</Muted>
+        {stats && <Card style={{ gap: 12 }}>
+          <AppText variant="section">Scans this week</AppText>
+          {stats.activity?.some(day => day.count > 0) ? <>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
+              {stats.activity.map(day => <PressableScale key={day.date} accessibilityLabel={`${day.date}: ${day.count} scans`} onPress={() => setActiveDay(day.date)}
+                style={{ flex: 1, alignItems: 'center', gap: 6, minHeight: 48, justifyContent: 'flex-end' }}>
+                <View style={{ width: '54%', borderRadius: 4, height: Math.max(2, day.count / Math.max(...stats.activity.map(d => d.count)) * 72), backgroundColor: day.date === activeDay ? C.primaryDark : C.primary }} />
+                <AppText variant="caption">{day.date.slice(-2)}</AppText>
+              </PressableScale>)}
             </View>
-            <Badge label="Active" tone="good" />
-          </View>
-          <View style={styles.divider} />
-          <View style={styles.healthRow}>
-            <FeatureIcon name="code-working-outline" tone="primary" size={40} />
-            <View style={styles.healthCopy}>
-              <AppText variant="headline">Dual-Engine Recognition</AppText>
-              <Muted style={styles.healthSub}>High-speed local OCR + Gemini AI mathematical analysis.</Muted>
-            </View>
-            <Badge label="Operational" tone="primary" />
-          </View>
-          <View style={styles.divider} />
-          <View style={styles.healthRow}>
-            <FeatureIcon name="cloud-done-outline" tone="neutral" size={40} />
-            <View style={styles.healthCopy}>
-              <AppText variant="headline">Export Infrastructure</AppText>
-              <Muted style={styles.healthSub}>On-demand compilation of PDF and DOCX documents.</Muted>
-            </View>
-            <Badge label="Ready" tone="neutral" />
-          </View>
-        </Card>
+            <Muted>{activeDay ? `${activeDay} / ${stats.activity.find(d => d.date === activeDay)?.count ?? 0} scans (UTC)` : 'Select a day to see its scan count (UTC).'}</Muted>
+          </> : <Muted>{stats.activity ? 'No scans in the last seven days.' : 'Daily activity is unavailable.'}</Muted>}
+          <Button title="Browse library" variant="secondary" onPress={() => navigation.navigate('History')} />
+        </Card>}
       </ScrollScreen>
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(C => ({
   scrollContent: {
     paddingBottom: spacing.huge,
     gap: spacing.lg,
   },
   heading: {
     gap: 2,
-  },
-  planCard: {
-    padding: spacing.lg,
-    gap: spacing.md,
-    borderRadius: radius.lg,
-  },
-  planTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  liveIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  liveDot: {
-    width: 7,
-    height: 7,
-    borderRadius: radius.full,
-    backgroundColor: C.good,
-  },
-  planBody: {
-    gap: spacing.xxs,
-  },
-  planDescription: {
-    fontSize: 13,
-    lineHeight: 19,
   },
   loadingCard: {
     minHeight: 110,
@@ -224,25 +159,4 @@ const styles = StyleSheet.create({
     color: C.ink,
     fontVariant: ['tabular-nums'],
   },
-  healthCard: {
-    gap: spacing.md,
-    padding: spacing.md,
-  },
-  healthRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  healthCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  healthSub: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: C.border,
-  },
-});
+}));

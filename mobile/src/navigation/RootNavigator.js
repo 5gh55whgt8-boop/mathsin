@@ -1,5 +1,6 @@
+import { useAppearance, themedStyles } from '../theme/appearance';
 import React, { useEffect } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
@@ -19,8 +20,8 @@ import HistoryScreen from '../screens/HistoryScreen';
 import WorkspaceScreen from '../screens/WorkspaceScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import ResultScreen from '../screens/ResultScreen';
-import { AppText, Brand } from '../components/UI';
-import { C, radius, spacing } from '../theme';
+import { AppText } from '../components/UI';
+import { radius, spacing } from '../theme';
 
 const Stack = createNativeStackNavigator();
 const Tabs = createBottomTabNavigator();
@@ -32,11 +33,9 @@ const tabIcons = {
   Profile: ['person', 'person-outline'],
 };
 
-function HeaderBrand() {
-  return <Brand compact />;
-}
-
 function ScanTabIcon({ focused }) {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const reducedMotion = useReducedMotion();
   const motion = useAnimatedStyle(() => ({
     transform: [{ scale: reducedMotion ? 1 : withTiming(focused ? 1.04 : 1, { duration: 150 }) }],
@@ -49,7 +48,10 @@ function ScanTabIcon({ focused }) {
 }
 
 function MainTabs() {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
 
   return (
     <Tabs.Navigator
@@ -57,13 +59,13 @@ function MainTabs() {
         headerShadowVisible: false,
         headerStyle: styles.header,
         headerTitleStyle: styles.headerTitle,
-        headerTitle: route.name === 'Home' ? () => <HeaderBrand /> : undefined,
         headerTitleAlign: 'left',
-        tabBarAccessibilityLabel: route.name,
-        tabBarActiveTintColor: C.white,
-        tabBarInactiveTintColor: C.borderStrong,
+        tabBarAccessibilityLabel: route.name === 'History' ? 'Library' : route.name,
+        tabBarIconStyle: styles.scanIconSlot,
+        tabBarActiveTintColor: C.primaryDark,
+        tabBarInactiveTintColor: C.muted,
         tabBarLabelPosition: 'below-icon',
-        tabBarLabelStyle: styles.tabLabel,
+        tabBarLabelStyle: [styles.tabLabel, width < 360 && { fontSize: 10 }],
         tabBarStyle: [
           styles.tabBar,
           {
@@ -80,10 +82,10 @@ function MainTabs() {
         },
       })}
     >
-      <Tabs.Screen name="Home" component={HomeScreen} options={{ title: 'Home' }} />
-      <Tabs.Screen name="History" component={HistoryScreen} options={{ title: 'History' }} />
+      <Tabs.Screen name="Home" component={HomeScreen} options={{ title: 'Home', headerShown: false }} />
+      <Tabs.Screen name="History" component={HistoryScreen} options={{ title: 'Library' }} />
       <Tabs.Screen name="Scan" component={ScanScreen}
-        options={{ title: 'Scan', tabBarAccessibilityLabel: 'Scan, primary action', tabBarLabel: () => null, tabBarIconStyle: styles.scanIconSlot }}
+        options={{ title: 'Scan', tabBarAccessibilityLabel: 'Scan, primary action' }}
         listeners={{ tabPress: () => { if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {}); } }} />
       <Tabs.Screen name="Workspace" component={WorkspaceScreen} options={{ title: 'Workspace' }} />
       <Tabs.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profile' }} />
@@ -92,6 +94,8 @@ function MainTabs() {
 }
 
 function LoadingScreen() {
+  const { C } = useAppearance();
+  const styles = useStyles();
   return (
     <View style={styles.loading}>
       <Image source={require('../../assets/mathlens-mark.png')} style={styles.loadingLogo} contentFit="contain" />
@@ -122,6 +126,8 @@ function useRecoverCameraPhoto(enabled) {
 }
 
 export default function RootNavigator() {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const { user, loading } = useAuth();
   useRecoverCameraPhoto(Boolean(user) && !loading);
   if (loading) return <LoadingScreen />;
@@ -159,7 +165,7 @@ export default function RootNavigator() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(C => ({
   header: {
     backgroundColor: C.surface,
     borderBottomWidth: 1,
@@ -167,18 +173,18 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     color: C.ink,
-    fontSize: 17,
+    fontFamily: 'Manrope', fontSize: 17,
     fontWeight: '700',
   },
   tabBar: {
-    backgroundColor: C.navy,
+    backgroundColor: C.surface,
     borderTopWidth: 1,
-    borderTopColor: C.navySoft,
+    borderTopColor: C.border,
     paddingTop: 4,
-    paddingHorizontal: 8,
+    paddingHorizontal: 0,
   },
   tabLabel: {
-    fontSize: 11,
+    fontFamily: 'InterStrong', fontSize: 11,
     fontWeight: '600',
     lineHeight: 16,
   },
@@ -186,19 +192,19 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   scanIconSlot: {
-    width: 52,
-    height: 52,
+    width: 44,
+    height: 38,
   },
   scanIcon: {
-    width: 50,
-    height: 50,
-    borderRadius: radius.full,
+    width: 44,
+    height: 36,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: C.primary,
+    backgroundColor: '#5144D5',
   },
   scanIconFocused: {
-    backgroundColor: C.primaryDark,
+    backgroundColor: '#4535BC',
     borderWidth: 2,
     borderColor: C.primaryLight,
   },
@@ -214,4 +220,4 @@ const styles = StyleSheet.create({
     height: 72,
     borderRadius: radius.lg,
   },
-});
+}));

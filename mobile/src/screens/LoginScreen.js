@@ -1,8 +1,9 @@
+import AppearancePicker from '../components/AppearancePicker';
 import React, { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
-import { AppText, AuthScreen, Badge, Brand, Button, Card, Input, Muted } from '../components/UI';
+import { AppText, AuthScreen, Brand, Button, Card, Input, Muted } from '../components/UI';
 import { useAuth } from '../context/AuthContext';
-import { C, radius, spacing } from '../theme';
+import { radius, spacing } from '../theme';
 
 export default function LoginScreen({ navigation }) {
   const { login } = useAuth();
@@ -31,11 +32,7 @@ export default function LoginScreen({ navigation }) {
         <Brand />
         <View style={styles.headerCopy}>
           <AppText variant="title">Sign in to MathLens</AppText>
-          <Muted>Access your math library, equation solver, and synced documents.</Muted>
-        </View>
-        <View style={styles.badgeRow}>
-          <Badge label="AI MATH ENGINE" tone="primary" icon="sparkles" />
-          <Badge label="PRIVATE & SYNCED" tone="neutral" icon="shield-checkmark" />
+          <Muted>Sign in to scan a problem or pick up where you left off.</Muted>
         </View>
       </View>
 
@@ -79,9 +76,7 @@ export default function LoginScreen({ navigation }) {
         />
       </Card>
 
-      <AppText variant="caption" color="muted" style={styles.footer}>
-        SECURE ACADEMIC WORKSPACE • VERIFIED RECOGNITION
-      </AppText>
+      <AppearancePicker />
     </AuthScreen>
   );
 }
@@ -94,12 +89,7 @@ const styles = StyleSheet.create({
     gap: spacing.xxs,
     marginTop: spacing.xs,
   },
-  badgeRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-    marginTop: spacing.xxs,
-  },
+
   formCard: {
     gap: spacing.md,
     padding: spacing.lg,
@@ -107,8 +97,5 @@ const styles = StyleSheet.create({
   submitBtn: {
     marginTop: spacing.xs,
   },
-  footer: {
-    textAlign: 'center',
-    paddingTop: spacing.xs,
-  },
+
 });

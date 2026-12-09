@@ -1,8 +1,9 @@
+import { useAppearance, themedStyles } from '../theme/appearance';
 import Skeleton from '../components/Skeleton';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
+  FlatList, Modal, Share, ScrollView,
   Platform,
   RefreshControl,
   StyleSheet,
@@ -23,7 +24,7 @@ import {
   PressableScale,
   Screen,
 } from '../components/UI';
-import { C, layout, radius, spacing } from '../theme';
+import { layout, radius, spacing } from '../theme';
 
 function formatDate(value) {
   if (!value) return 'Recent';
@@ -35,104 +36,37 @@ function formatDate(value) {
   }).format(new Date(value));
 }
 
-function HistoryCard({ item, onOpen }) {
-  const [expanded, setExpanded] = useState(false);
+function HistoryCard({ item, onOpen, onMenu }) {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const isLocal = item.provider === 'mlkit' || item.ocrSource === 'mlkit' || item.recognitionMode === 'local';
   const typeLabel = isLocal ? 'Fast OCR' : item.sourceType === 'image' ? 'Equation' : item.sourceType === 'pdf' ? 'PDF' : 'Document';
-  const textContent = (item.latex || item.plainText || item.markdown || '').trim();
-  const preview = textContent || 'No mathematical expression text recorded.';
-
-  // Check if content is long enough to warrant an expand/collapse toggle (> 120 chars or multiple lines)
-  const isExpandable = textContent.length > 120 || (textContent.match(/\n/g) || []).length >= 2;
-
-  return (
-    <Card style={styles.card}>
-      {/* Top Header Row */}
-      <View style={styles.cardHeader}>
-        <FeatureIcon
-          name={item.sourceType === 'image' ? 'calculator-outline' : 'document-text-outline'}
-          tone="primary"
-          size={40}
-        />
-        <View style={styles.cardHeaderCopy}>
-          <AppText variant="headline" numberOfLines={1}>
-            {item.title || 'Untitled equation scan'}
-          </AppText>
-          <View style={styles.metaRow}>
-            <Badge label={typeLabel} tone={isLocal ? 'neutral' : 'primary'} />
-            {item.questions?.length > 0 && (
-              <Badge label={`${item.questions.length} Qs`} tone="neutral" icon="help-circle-outline" />
-            )}
-            <AppText variant="caption" color="muted" style={styles.date}>
-              {formatDate(item.createdAt)}
-            </AppText>
-          </View>
-        </View>
-        <PressableScale
-          accessibilityLabel={`Open ${item.title || 'scan'}`}
-          onPress={onOpen}
-          style={styles.openIconButton}
-        >
-          <Ionicons name="arrow-forward" size={16} color={C.primary} />
-        </PressableScale>
+  const preview = item.plainText?.trim() || '';
+  return <View style={[styles.cardHeader, { borderBottomWidth: 1, borderColor: C.border, paddingVertical: 8 }]}>
+    <PressableScale accessibilityLabel={`Open ${item.title || 'scan'}`} onPress={onOpen} style={[styles.cardHeader, { flex: 1, minHeight: 64 }]}>
+      <FeatureIcon name={item.favorite ? 'star' : item.sourceType === 'image' ? 'image-outline' : 'document-text-outline'} tone={item.favorite ? 'warning' : 'primary'} />
+      <View style={styles.cardHeaderCopy}>
+        <AppText variant="headline" numberOfLines={2}>{item.title || 'Untitled scan'}</AppText>
+        {preview && !/\\[a-z]+/.test(preview) ? <AppText numberOfLines={1} color="inkSecondary">{preview}</AppText> : null}
+        <AppText variant="caption" color="muted">{typeLabel} / {formatDate(item.updatedAt || item.createdAt)}{item.questions?.length ? ` / ${item.questions.length} questions` : ''}</AppText>
       </View>
-
-      {/* Snippet Container of Specific Size with Collapsible State */}
-      <PressableScale
-        accessibilityLabel={`View ${item.title || 'scan'}`}
-        onPress={onOpen}
-        style={[
-          styles.snippetBox,
-          expanded ? styles.snippetBoxExpanded : styles.snippetBoxCollapsed,
-        ]}
-      >
-        <AppText
-          numberOfLines={expanded ? undefined : 3}
-          style={[styles.snippetText, item.latex ? styles.monospaceText : null]}
-          selectable={expanded}
-        >
-          {preview}
-        </AppText>
-      </PressableScale>
-
-      {/* Card Footer with Expand/Collapse & Workspace Navigation */}
-      <View style={styles.cardFooter}>
-        {isExpandable ? (
-          <PressableScale
-            accessibilityLabel={expanded ? 'Collapse content' : 'Show full content'}
-            onPress={() => setExpanded(prev => !prev)}
-            style={styles.expandToggle}
-          >
-            <AppText variant="caption" color="primary" style={styles.expandToggleText}>
-              {expanded ? 'Collapse' : 'Show full content'}
-            </AppText>
-            <Ionicons
-              name={expanded ? 'chevron-up' : 'chevron-down'}
-              size={14}
-              color={C.primary}
-            />
-          </PressableScale>
-        ) : (
-          <View style={styles.emptySpacer} />
-        )}
-
-        <PressableScale
-          accessibilityLabel={`Open ${item.title || 'scan'} in workspace`}
-          onPress={onOpen}
-          style={styles.workspaceLink}
-        >
-          <AppText variant="caption" color="inkSoft" style={styles.workspaceLinkText}>
-            Open in Workspace
-          </AppText>
-          <Ionicons name="arrow-forward" size={13} color={C.primary} />
-        </PressableScale>
-      </View>
-    </Card>
-  );
+    </PressableScale>
+    <PressableScale accessibilityLabel={`Options for ${item.title || 'scan'}`} onPress={onMenu} style={{ padding: 14 }}><Ionicons name="ellipsis-horizontal" size={20} color={C.ink} /></PressableScale>
+  </View>;
 }
 
 export default function HistoryScreen({ navigation }) {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const [items, setItems] = useState([]);
+  const [filter, setFilter] = useState('All');
+  const [sort, setSort] = useState('date');
+  const [selected, select] = useState(null);
+  const [name, setName] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const request = React.useRef(0);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -143,23 +77,40 @@ export default function HistoryScreen({ navigation }) {
 
   useEffect(() => { const timer = setTimeout(() => setDebouncedQuery(query), 300); return () => clearTimeout(timer); }, [query]);
   const load = useCallback(async (refresh = false, nextPage = 1) => {
+    const current = ++request.current;
     try {
       refresh ? setRefreshing(true) : setLoading(true);
       setError('');
-      const response = await api.get('/scans', { params: { page: nextPage, search: debouncedQuery } });
+      const response = await api.get('/scans', { params: { page: nextPage, search: debouncedQuery, type: ({ Images: 'image', PDFs: 'pdf', OCR: 'ocr' })[filter], favorite: filter === 'Starred' || undefined, sort } });
+      if (current !== request.current) return;
       setItems(current => nextPage === 1 ? response.data.items || [] : [...current, ...response.data.items]);
       setPage(nextPage); setPages(response.data.pages || 1);
     } catch (loadError) {
+      if (current !== request.current) return;
       setError(loadError.response?.data?.error || 'Could not load scan history.');
     } finally {
+      if (current !== request.current) return;
       setLoading(false);
       setRefreshing(false);
     }
-  }, [debouncedQuery]);
+  }, [debouncedQuery, filter, sort]);
 
   useFocusEffect(useCallback(() => {
     load();
   }, [load]));
+
+  async function update(change) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const path = '/scans/' + selected._id;
+      if (change) await api.patch(path, change);
+      else await api.delete(path);
+      select(null);
+      await load();
+    } catch { setActionError('Could not update the document. Try again.'); }
+    finally { setSaving(false); }
+  }
 
   const filteredItems = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -195,7 +146,7 @@ export default function HistoryScreen({ navigation }) {
           <View style={styles.header}>
             <View style={styles.heading}>
               <AppText variant="title">Scan history</AppText>
-              <Muted>{items.length} digitized {items.length === 1 ? 'item' : 'items'} synced to your workspace.</Muted>
+              <Muted>Find a previous scan and continue editing.</Muted>
             </View>
             <Input
               icon="search-outline"
@@ -204,6 +155,12 @@ export default function HistoryScreen({ navigation }) {
               onChangeText={setQuery}
               returnKeyType="search"
             />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+              {['All','Images','PDFs','OCR','Starred'].map(value => <PressableScale key={value} accessibilityLabel={value} accessibilityState={{ selected: value === filter }} onPress={() => setFilter(value)} style={{ paddingHorizontal: 10, minHeight: 48, justifyContent: 'center', borderBottomWidth: 2, borderColor: value === filter ? C.primary : 'transparent' }}>
+                <AppText color={value === filter ? 'primaryDark' : 'muted'}>{value}</AppText></PressableScale>)}
+              <Button title={sort === 'date' ? 'Newest first' : 'A to Z'} variant="ghost" size="sm" onPress={() => setSort(sort === 'date' ? 'name' : 'date')} />
+              {query ? <Button title="Clear search" variant="ghost" onPress={() => setQuery('')} /> : null}
+            </View>
             {error ? (
               <Card tone="warning">
                 <AppText variant="bodyStrong" color="warning" selectable>{error}</AppText><Button title="Retry" onPress={() => load()} variant="secondary" />
@@ -212,7 +169,7 @@ export default function HistoryScreen({ navigation }) {
           </View>
         )}
         ListFooterComponent={page < pages ? <Button title="Load more scans" loading={loading} onPress={() => load(false, page + 1)} variant="secondary" /> : null}
-        ListEmptyComponent={loading ? (
+        ListEmptyComponent={error ? null : loading ? (
           <View style={styles.loader}>
             <Skeleton lines={3} height={94} label="Loading scan history" />
             <Muted>Loading scan history…</Muted>
@@ -220,22 +177,39 @@ export default function HistoryScreen({ navigation }) {
         ) : (
           <EmptyState
             icon={query ? 'search-outline' : 'time-outline'}
-            title={query ? 'No matching scans' : 'Your scan history is empty'}
-            message={query ? 'Try another keyword or expression snippet.' : 'Equations and documents you scan will be organized here.'}
+            title={query || filter !== 'All' ? 'No matching scans' : 'Your scan history is empty'}
+            message={query || filter !== 'All' ? 'Try another keyword or expression snippet.' : 'Equations and documents you scan will be organized here.'}
           />
         )}
         renderItem={({ item }) => (
           <HistoryCard
             item={item}
+            onMenu={() => { select(item); setName(item.title || ''); setConfirmDelete(false); setActionError(''); }}
             onOpen={() => navigation.navigate('Result', { scan: item })}
           />
         )}
       />
+      {selected && <Modal transparent animationType="fade" onRequestClose={() => !saving && select(null)}>
+        <View style={{ flex: 1, justifyContent: 'center', padding: 20, backgroundColor: C.overlay }}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}><Card style={{ gap: 8 }}>
+            <AppText variant="section">{confirmDelete ? 'Delete this document?' : 'Document options'}</AppText>
+            {confirmDelete ? <><Muted>{selected.title} will be removed from your library.</Muted><Button title="Delete document" variant="danger" loading={saving} onPress={() => update(null)} /></> : <>
+              <Input label="Document title" value={name} onChangeText={setName} />
+              <Button title="Save title" disabled={saving || !name.trim() || name.trim() === selected.title} onPress={() => update({ title: name.trim() })} />
+              <Button title={selected.favorite ? 'Remove star' : 'Star document'} disabled={saving} variant="secondary" onPress={() => update({ favorite: !selected.favorite })} />
+              <Button title="Open editor and exports" variant="secondary" onPress={() => { select(null); navigation.navigate('Result', { scan: selected }); }} />
+              <Button title="Share text" variant="ghost" disabled={!selected.plainText} onPress={() => Share.share({ message: selected.plainText }).catch(() => setActionError('Sharing is unavailable.'))} />
+              <Button title="Delete" disabled={saving} variant="ghost" onPress={() => setConfirmDelete(true)} /></>}
+            {actionError ? <Muted>{actionError}</Muted> : null}
+            <Button title="Close" variant="ghost" disabled={saving} onPress={() => select(null)} />
+          </Card></ScrollView>
+        </View>
+      </Modal>}
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(C => ({
   listContent: {
     flexGrow: 1,
     width: '100%',
@@ -268,88 +242,10 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 3,
   },
-  metaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  date: {
-    marginLeft: 'auto',
-    fontSize: 11,
-  },
-  openIconButton: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
-    backgroundColor: C.primarySoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  snippetBox: {
-    borderRadius: radius.sm,
-    backgroundColor: C.surfaceSecondary,
-    borderWidth: 1,
-    borderColor: C.border,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  snippetBoxCollapsed: {
-    minHeight: 68,
-    maxHeight: 76,
-    justifyContent: 'center',
-  },
-  snippetBoxExpanded: {
-    minHeight: 68,
-    paddingVertical: spacing.sm,
-  },
-  snippetText: {
-    fontSize: 13,
-    lineHeight: 20,
-    color: C.ink,
-  },
-  monospaceText: {
-    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  cardFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 2,
-  },
-  emptySpacer: {
-    flex: 1,
-  },
-  expandToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: radius.sm,
-    backgroundColor: C.primarySoft,
-  },
-  expandToggleText: {
-    fontWeight: '600',
-    fontSize: 12,
-  },
-  workspaceLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingVertical: 4,
-    paddingHorizontal: 4,
-  },
-  workspaceLinkText: {
-    fontSize: 12,
-    fontWeight: '500',
-  },
   loader: {
     minHeight: 280,
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
   },
-});
+}));

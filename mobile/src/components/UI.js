@@ -1,3 +1,4 @@
+import { useAppearance, themedStyles } from '../theme/appearance';
 import React from 'react';
 import {
   ActivityIndicator,
@@ -22,15 +23,17 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, layout, motion, radius, shadows, spacing, type } from '../theme';
+import { layout, motion, radius, shadows, spacing, type } from '../theme';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export function Screen({ children, style }) {
+  const styles = useStyles();
   return <View style={[styles.screen, style]}>{children}</View>;
 }
 
 export function ScrollScreen({ children, contentContainerStyle, ...props }) {
+  const styles = useStyles();
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -52,6 +55,7 @@ export function ScrollScreen({ children, contentContainerStyle, ...props }) {
 }
 
 export function AuthScreen({ children, edges = ['top', 'bottom'] }) {
+  const styles = useStyles();
   return (
     <SafeAreaView edges={edges} style={styles.authSafe}>
       <KeyboardAvoidingView
@@ -72,6 +76,7 @@ export function AuthScreen({ children, edges = ['top', 'bottom'] }) {
 }
 
 export function AppHeader({ title, subtitle, onBack, action, style }) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.headerContainer, { paddingTop: Math.max(insets.top, spacing.sm) }, style]}>
@@ -96,6 +101,7 @@ export function AppHeader({ title, subtitle, onBack, action, style }) {
 }
 
 export function AppText({ variant = 'body', color = 'ink', style, selectable, children, ...props }) {
+  const { C } = useAppearance();
   return (
     <Text
       selectable={selectable}
@@ -116,6 +122,8 @@ export function Muted({ children, style, selectable }) {
 }
 
 export function Brand({ compact = false, light = false, style }) {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const size = compact ? 34 : 56;
   return (
     <View style={[styles.brand, style]}>
@@ -129,17 +137,14 @@ export function Brand({ compact = false, light = false, style }) {
         <AppText variant={compact ? 'headline' : 'title'} color={light ? 'white' : 'ink'}>
           MathLens <Text style={{ color: C.primary, fontWeight: '800' }}>AI</Text>
         </AppText>
-        {!compact && (
-          <AppText variant="caption" color={light ? '#94A3B8' : 'muted'}>
-            PROFESSIONAL MATHEMATICS WORKSPACE
-          </AppText>
-        )}
+
       </View>
     </View>
   );
 }
 
 export function Card({ children, style, tone = 'default' }) {
+  const styles = useStyles();
   const toneStyle = tone === 'subtle'
     ? styles.cardSubtle
     : tone === 'accent'
@@ -166,6 +171,7 @@ export function AnimatedCard({ children, delay = 0, style, ...props }) {
 }
 
 export function PressableScale({ children, disabled, onPress, style, accessibilityLabel, ...props }) {
+  const styles = useStyles();
   const scale = useSharedValue(1);
   const reducedMotion = useReducedMotion();
   const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
@@ -200,6 +206,8 @@ export function Button({
   haptic = false,
   style,
 }) {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const buttonLooks = {
     primary: { box: styles.buttonPrimary, text: C.white, loader: C.white },
     secondary: { box: styles.buttonSecondary, text: C.primary, loader: C.primary },
@@ -261,6 +269,8 @@ export function DangerButton(props) {
 }
 
 export function IconButton({ name, onPress, accessibilityLabel, variant = 'light', disabled, style }) {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const isDark = variant === 'dark';
   const isGhost = variant === 'ghost';
   return (
@@ -282,6 +292,8 @@ export function IconButton({ name, onPress, accessibilityLabel, variant = 'light
 }
 
 export function Input({ label, icon, error, style, inputStyle, onFocus, onBlur, ...props }) {
+  const { C, dark } = useAppearance();
+  const styles = useStyles();
   const [focused, setFocused] = React.useState(false);
   return (
     <View style={[styles.inputGroup, style]}>
@@ -290,7 +302,8 @@ export function Input({ label, icon, error, style, inputStyle, onFocus, onBlur, 
         {icon && <Ionicons name={icon} size={18} color={focused ? C.primary : C.subtle} />}
         <TextInput
           accessibilityLabel={label}
-          placeholderTextColor={C.subtle}
+          keyboardAppearance={dark ? 'dark' : 'light'}
+          placeholderTextColor={C.muted}
           selectionColor={C.primary}
           style={[styles.input, inputStyle]}
           onFocus={event => {
@@ -310,6 +323,8 @@ export function Input({ label, icon, error, style, inputStyle, onFocus, onBlur, 
 }
 
 export function Badge({ label, tone = 'primary', icon, style }) {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const looks = {
     primary: [styles.badgePrimary, C.primary],
     good: [styles.badgeGood, C.good],
@@ -327,6 +342,7 @@ export function Badge({ label, tone = 'primary', icon, style }) {
 }
 
 export function SectionHeader({ title, subtitle, action, style }) {
+  const styles = useStyles();
   return (
     <View style={[styles.sectionHeader, style]}>
       <View style={styles.sectionCopy}>
@@ -339,6 +355,8 @@ export function SectionHeader({ title, subtitle, action, style }) {
 }
 
 export function FeatureIcon({ name, tone = 'primary', size = 42, style }) {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const toneMap = {
     primary: { bg: C.primarySoft, fg: C.primary },
     accent: { bg: C.primarySoft, fg: C.primary },
@@ -381,6 +399,8 @@ export function ListItem({
   onPress,
   style,
 }) {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const content = (
     <View style={[styles.listItem, style]}>
       {icon && <FeatureIcon name={icon} tone={iconTone} size={38} />}
@@ -404,6 +424,7 @@ export function ListItem({
 }
 
 export function EmptyState({ icon = 'documents-outline', title, message, action, style }) {
+  const styles = useStyles();
   return (
     <View style={[styles.emptyState, style]}>
       <FeatureIcon name={icon} tone="primary" size={54} />
@@ -414,7 +435,7 @@ export function EmptyState({ icon = 'documents-outline', title, message, action,
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(C => ({
   screen: {
     flex: 1,
     backgroundColor: C.bg,
@@ -486,7 +507,7 @@ const styles = StyleSheet.create({
     borderColor: C.border,
     borderRadius: radius.lg,
     padding: spacing.md,
-    ...shadows.card,
+
   },
   cardSubtle: {
     backgroundColor: C.surfaceSecondary,
@@ -502,11 +523,11 @@ const styles = StyleSheet.create({
   },
   cardWarning: {
     backgroundColor: C.warningSoft,
-    borderColor: '#FCD34D',
+    borderColor: C.warning,
   },
   cardDanger: {
     backgroundColor: C.dangerSoft,
-    borderColor: '#FCA5A5',
+    borderColor: C.danger,
   },
   disabled: {
     opacity: 0.5,
@@ -531,10 +552,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   buttonPrimary: {
-    backgroundColor: C.primary,
+    backgroundColor: '#4F46E5',
     borderWidth: 1,
     borderColor: C.primary,
-    ...shadows.button,
+
   },
   buttonSecondary: {
     backgroundColor: C.surface,
@@ -553,7 +574,7 @@ const styles = StyleSheet.create({
   buttonDanger: {
     backgroundColor: C.dangerSoft,
     borderWidth: 1,
-    borderColor: '#FCA5A5',
+    borderColor: C.danger,
   },
   iconButton: {
     width: 42,
@@ -600,6 +621,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   input: {
+    fontFamily: 'Inter',
     flex: 1,
     minHeight: 46,
     color: C.ink,
@@ -616,9 +638,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   badgePrimary: { backgroundColor: C.primarySoft, borderWidth: 1, borderColor: C.primaryLight },
-  badgeGood: { backgroundColor: C.goodSoft, borderWidth: 1, borderColor: '#BBF7D0' },
-  badgeWarning: { backgroundColor: C.warningSoft, borderWidth: 1, borderColor: '#FDE68A' },
-  badgeDanger: { backgroundColor: C.dangerSoft, borderWidth: 1, borderColor: '#FECACA' },
+  badgeGood: { backgroundColor: C.goodSoft, borderWidth: 1, borderColor: C.good },
+  badgeWarning: { backgroundColor: C.warningSoft, borderWidth: 1, borderColor: C.warning },
+  badgeDanger: { backgroundColor: C.dangerSoft, borderWidth: 1, borderColor: C.danger },
   badgeNeutral: { backgroundColor: C.surfaceSecondary, borderWidth: 1, borderColor: C.border },
   sectionHeader: {
     flexDirection: 'row',
@@ -673,5 +695,5 @@ const styles = StyleSheet.create({
   emptyAction: {
     marginTop: spacing.sm,
   },
-});
+}));
 

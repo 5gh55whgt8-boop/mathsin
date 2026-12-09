@@ -638,6 +638,8 @@ router.get('/', async (req, res, next) => {
 
     const q = { user: req.user._id };
 
+    if (['image', 'pdf', 'document'].includes(req.query.type)) q.sourceType = req.query.type;
+    if (req.query.type === 'ocr') q.recognitionMode = 'local';
     if (req.query.favorite === 'true') {
       q.favorite = true;
     }
@@ -667,7 +669,7 @@ router.get('/', async (req, res, next) => {
 
     const [items, total] = await Promise.all([
       Scan.find(q)
-        .sort({ createdAt: -1 })
+        .sort(req.query.sort === 'name' ? { title: 1, _id: 1 } : { createdAt: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit),
       Scan.countDocuments(q)

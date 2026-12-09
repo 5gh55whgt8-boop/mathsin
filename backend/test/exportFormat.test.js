@@ -47,7 +47,7 @@ test('three-page production paper embeds intersection, union and graph beside cl
   const before = JSON.stringify(scan);
   const reader = id => images.get(id);
   const pdf = await PDFDocument.load(await reconstructPdf(scan, reader));
-  assert.equal(pdf.getPageCount(), 3);
+  assert.equal(pdf.getPageCount(), 2, 'three source pages should flow onto two printed pages');
   const count = pdf.context.enumerateIndirectObjects().filter(([, o]) => o instanceof PDFRawStream && o.dict.get(PDFName.of('Subtype'))?.toString() === '/Image').length;
   assert.equal(count, 3);
   const zip = await JSZip.loadAsync(await reconstructDocx(scan, reader));
@@ -78,6 +78,16 @@ test('editing a question containing a separate table paragraph preserves its dia
   assert.match(xml, /draw y=x²/);
   assert.match(xml, /<w:tbl>/);
   assert.equal((xml.match(/<w:drawing>/g) || []).length, 3);
+});
+
+test('short questions flow across source boundaries without empty exported sheets', async () => {
+  const pages = Array.from({ length: 6 }, (_, i) => ({ number: i + 1 }));
+  const blocks = pages.filter(page => page.number !== 3).map(({ number }) => ({
+    id: 'q' + number, page: number, text: 'Question ' + number + '\nA Yes\nB No',
+  }));
+  const scan = { title: 'Worksheet', blocks, visual: { pages } };
+  const pdf = await PDFDocument.load(await reconstructPdf(scan));
+  assert.equal(pdf.getPageCount(), 1);
 });
 
 test('four diagram options fit on the question page and Word keeps option line breaks', async () => {

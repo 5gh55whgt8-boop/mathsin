@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
-import { AppText, AuthScreen, Badge, Brand, Button, Card, Input, Muted } from '../components/UI';
+import { AppText, AuthScreen, Brand, Button, Card, Input, Muted } from '../components/UI';
 import { useAuth } from '../context/AuthContext';
 import { spacing } from '../theme';
 
@@ -32,7 +32,7 @@ export default function RegisterScreen({ navigation }) {
           <Brand />
           <View style={styles.heading}>
             <AppText variant="title">Create your workspace</AppText>
-            <Muted>Every recognized equation, solution, and PDF export is preserved in your library.</Muted>
+            <Muted>Create an account to save scans and revisit your solutions.</Muted>
           </View>
         </View>
 
@@ -80,10 +80,7 @@ export default function RegisterScreen({ navigation }) {
           />
         </Card>
 
-        <View style={styles.assurance}>
-          <Badge label="ENCRYPTED AUTHENTICATION" tone="neutral" icon="lock-closed" />
-          <Badge label="INSTANT CLOUD SYNC" tone="primary" icon="cloud-done" />
-        </View>
+
       </AuthScreen>
     );
   }
@@ -102,11 +99,5 @@ export default function RegisterScreen({ navigation }) {
   submitBtn: {
     marginTop: spacing.xs,
   },
-  assurance: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
+
 });

@@ -1,3 +1,4 @@
+import { useAppearance, themedStyles } from '../theme/appearance';
 import { getToken } from '../api/tokenStore';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -37,7 +38,7 @@ import Skeleton from '../components/Skeleton';
 import RichText from '../components/RichText';
 import { createDraftSaver } from '../services/draftSaver.mjs';
 import { isIncompleteDocument } from '../services/visualDocumentApi.mjs';
-import { C, motion, radius, shadows, spacing, type } from '../theme';
+import { motion, radius, shadows, spacing, type } from '../theme';
 
 const contentTabs = [
   ['plainText', 'Text'],
@@ -74,6 +75,7 @@ function bytesToBase64(bytes) {
 }
 
 function AuthenticatedPage({ scanId, page, count }) {
+  const styles = useStyles();
   const [uri, setUri] = useState('');
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -96,6 +98,8 @@ function AuthenticatedPage({ scanId, page, count }) {
 }
 
 export default function ResultScreen({ route }) {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const [scan, setScan] = useState(route.params.scan || {});
   const incompleteDocument = isIncompleteDocument(scan);
   const [tab, setTab] = useState(route.params.scan?.visual?.hasVisualContent ? 'visual' : 'plainText');
@@ -104,6 +108,9 @@ export default function ResultScreen({ route }) {
     .find(value => typeof value === 'string' && value.trim()) || '';
   const [visualPage, setVisualPage] = useState(1);
   const [ai, setAi] = useState('');
+  const scrollRef = React.useRef(null);
+  const focusTool = React.useRef(route.params.tool);
+  const [aiError, setAiError] = useState(null);
   const [answer, setAnswer] = useState('');
   const [busyAction, setBusyAction] = useState('');
   const [exporting, setExporting] = useState('');
@@ -140,6 +147,7 @@ export default function ResultScreen({ route }) {
 
   async function runAiAction(action) {
     try {
+      setAiError(null);
       setBusyAction(action);
       setAi('');
       const { data } = await api.post('/ai/action', {
@@ -155,7 +163,7 @@ export default function ResultScreen({ route }) {
       if (Platform.OS !== 'web') {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       }
-      Alert.alert('AI action failed', error.response?.data?.error || error.message);
+      setAiError({ action, message: error.response?.data?.error || 'Could not complete the analysis.' });
     } finally {
       setBusyAction('');
     }
@@ -290,7 +298,7 @@ export default function ResultScreen({ route }) {
 
   return (
     <Screen>
-      <ScrollScreen contentContainerStyle={styles.scrollContent}>
+      <ScrollScreen ref={scrollRef} contentContainerStyle={styles.scrollContent}>
         {/* Result Header */}
         <View style={styles.resultHeading}>
           <View style={styles.headingBadges}>
@@ -307,7 +315,7 @@ export default function ResultScreen({ route }) {
             }} /> : null}
           </View>
           <AppText variant="title" selectable>{scan.title || 'Scan result'}</AppText>
-          <Muted selectable>Recognized mathematical expression and document content.</Muted>
+
 
           {!scan._id ? (
             <Card tone="warning" style={styles.syncCard}>
@@ -331,7 +339,7 @@ export default function ResultScreen({ route }) {
           <Card tone="warning" style={styles.warningCard}>
             <FeatureIcon name="alert-circle-outline" tone="warning" size={38} />
             <View style={styles.flexCopy}>
-              <AppText variant="bodyStrong" color="warning">Notation Notice</AppText>
+              <AppText variant="bodyStrong" color="warning">Recognition notes</AppText>
               <Muted selectable>{scan.warnings.join(' • ')}</Muted>
             </View>
           </Card>
@@ -339,8 +347,8 @@ export default function ResultScreen({ route }) {
 
         {/* Content Viewer / Editor */}
         <SectionHeader
-          title="Recognized expression & content"
-          subtitle="Switch format or tap into text to edit. Changes save automatically."
+          title="Scan content"
+          subtitle="Choose a format. Text edits save automatically."
           action={
             <View style={styles.contentActions}>
               <Button
@@ -367,7 +375,7 @@ export default function ResultScreen({ route }) {
             return (
               <PressableScale
                 key={key}
-                accessibilityLabel={`Show ${label}`}
+                accessibilityLabel={`Show ${label}`} accessibilityState={{ selected: active }}
                 onPress={() => setTab(key)}
                 style={[styles.segment, active && styles.segmentActive]}
               >
@@ -498,13 +506,17 @@ export default function ResultScreen({ route }) {
         </View>
 
         {/* AI Mathematical Analysis & Solving */}
-        <View style={styles.section}>
+        <View style={styles.section} onLayout={event => {
+          if (!focusTool.current) return;
+          focusTool.current = null;
+          scrollRef.current?.scrollTo({ y: event.nativeEvent.layout.y, animated: false });
+        }}>
           <SectionHeader
-            title="AI mathematical analysis"
+            title="Work through the math"
             subtitle="Solve, explain, simplify or practice the recognized math."
           />
           <Input
-            label="Your student answer (optional — for Answer Verification)"
+            label="Your answer (for checking)"
             icon="create-outline"
             placeholder="e.g. x = 4 or y = 3x + 2"
             value={answer}
@@ -519,7 +531,7 @@ export default function ResultScreen({ route }) {
                 onPress={() => runAiAction(action)}
                 style={styles.aiItem}
               >
-                <Card style={styles.aiCard}>
+                <Card tone={route.params.tool === action ? 'accent' : 'default'} style={styles.aiCard}>
                   <View style={styles.aiCardTop}>
                     {busyAction === action ? (
                       <View style={styles.aiLoader}>
@@ -538,6 +550,7 @@ export default function ResultScreen({ route }) {
           </View>
         </View>
 
+        {aiError && <Card tone="warning"><Muted>{aiError.message}</Muted><Button title="Retry analysis" onPress={() => runAiAction(aiError.action)} /></Card>}
         {/* AI Solution / Answer Result */}
         {busyAction ? <Card><Muted>Working through your mathematics…</Muted><Skeleton lines={5} label="Preparing AI response" /></Card> : ai ? (
           <Animated.View entering={FadeInDown.duration(motion.base).reduceMotion(ReduceMotion.System)}>
@@ -589,7 +602,7 @@ export default function ResultScreen({ route }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(C => ({
   visualCard: { padding: spacing.md, gap: spacing.md },
   visualPage: { alignItems: 'center', paddingVertical: spacing.sm, gap: spacing.xs, borderBottomWidth: 1, borderBottomColor: C.border },
   scrollContent: {
@@ -658,7 +671,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   monospace: {
-    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
+    fontFamily: 'JetBrainsMono',
     fontSize: 13,
     lineHeight: 20,
   },
@@ -724,7 +737,7 @@ const styles = StyleSheet.create({
     minWidth: 150,
   },
   aiCard: {
-    minHeight: 144,
+    minHeight: 108,
     justifyContent: 'space-between',
     padding: spacing.md,
     gap: spacing.xs,
@@ -781,4 +794,4 @@ const styles = StyleSheet.create({
   aiText: {
     lineHeight: 24,
   },
-});
+}));

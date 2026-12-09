@@ -1,3 +1,5 @@
+import CaptureCamera from '../components/CaptureCamera';
+import { useAppearance, themedStyles } from '../theme/appearance';
 
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -23,48 +25,43 @@ import {
   Screen,
   SectionHeader,
 } from '../components/UI';
-import { C, radius, shadows, spacing } from '../theme';
+import { radius, shadows, spacing } from '../theme';
 
 const sources = [
   {
     key: 'ai-camera',
-    title: 'Scan & Solve (Camera)',
-    description: 'Capture handwritten or printed math with camera.',
+    title: 'Use camera',
+    description: 'Photograph a handwritten or printed problem.',
     icon: 'camera-outline',
     tone: 'primary',
-    badge: 'AI SOLVER',
   },
   {
     key: 'ai-upload',
-    title: 'Scan & Solve (Gallery)',
+    title: 'Choose a photo',
     description: 'Select an equation image from your photos.',
     icon: 'images-outline',
     tone: 'primary',
-    badge: 'AI SOLVER',
   },
   {
     key: 'quick-upload',
-    title: 'Fast Text OCR',
-    description: 'Rapid on-device recognition for printed text.',
+    title: 'Read text offline',
+    description: 'Read printed text on your device.',
     icon: 'flash-outline',
     tone: 'navy',
-    badge: 'ON-DEVICE',
   },
   {
     key: 'document',
-    title: 'Import Document',
-    description: 'Recognize mathematics and retain original PDF/DOCX diagrams.',
+    title: 'Import a document',
+    description: 'Read a PDF, Word document, or text file.',
     icon: 'document-text-outline',
     tone: 'navy',
-    badge: 'DOCUMENT',
   },
   {
     key: 'create-pdf',
-    title: 'Create Multi-Page PDF',
+    title: 'Make a PDF',
     description: 'Combine multiple photos into an export-ready PDF.',
     icon: 'copy-outline',
     tone: 'primary',
-    badge: 'UTILITY',
   },
 ];
 const documentMimeByExtension = {
@@ -84,6 +81,8 @@ function documentMimeType(asset) {
 }
 
 export default function ScanScreen({ navigation, route }) {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const [asset, setAsset] = useState(null);
   const [busy, setBusy] = useState(false);
   const { width } = useWindowDimensions();
@@ -97,13 +96,18 @@ export default function ScanScreen({ navigation, route }) {
     navigation.setParams({ recovered: undefined });
   }, [recovered, navigation]);
 
-  async function image(camera = false, mode = 'ai') {
+  const [captureOpen, setCaptureOpen] = useState(false);
+  async function image(camera = false, mode = 'ai', external = false) {
     try {
       let result;
       if (camera) {
         const permission = await ImagePicker.requestCameraPermissionsAsync();
         if (!permission.granted) {
           Alert.alert('Camera permission needed', 'Allow camera access to scan text directly.');
+          return;
+        }
+        if (!external && Platform.OS !== 'web') {
+          setCaptureOpen(true);
           return;
         }
         // Android may destroy this app while the camera is open; the flag lets the
@@ -159,6 +163,13 @@ export default function ScanScreen({ navigation, route }) {
       Alert.alert('Unable to open document', error.message);
     }
   }
+
+  const sourceRequest = route.params?.source;
+  useEffect(() => {
+    if (!sourceRequest) return;
+    navigation.setParams({ source: undefined });
+    if (!busy && !asset && sources.some(source => source.key === sourceRequest)) chooseSource(sourceRequest);
+  }, [sourceRequest]);
 
   async function chooseSource(key) {
     if (key === 'quick-upload') return image(false, 'quick');
@@ -368,6 +379,10 @@ export default function ScanScreen({ navigation, route }) {
 
   return (
     <Screen>
+      {captureOpen && <CaptureCamera close={() => setCaptureOpen(false)}
+        accept={photo => { setAsset({ ...photo, kind: 'image', mode: 'ai', captureSource: 'camera' }); setCaptureOpen(false); }}
+        gallery={() => { setCaptureOpen(false); image(false); }}
+        systemCamera={() => { setCaptureOpen(false); image(true, 'ai', true); }} />}
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.page}
@@ -387,22 +402,17 @@ export default function ScanScreen({ navigation, route }) {
                 accessibilityLabel={`${source.title}. ${source.description}`}
                 disabled={busy}
                 onPress={() => chooseSource(source.key)}
-                style={styles.sourceItem}
+                style={[styles.sourceItem, source.key !== 'ai-camera' && { flexGrow: 1, flexBasis: compact ? '100%' : '45%', width: undefined }]}
               >
-                <Card style={[styles.sourceCard, compact && styles.sourceCardCompact]}>
+                <Card tone={source.key === 'ai-camera' ? 'accent' : 'default'} style={[styles.sourceCard, compact && styles.sourceCardCompact, !compact && source.key !== 'ai-camera' && { flexDirection: 'column', alignItems: 'flex-start', flex: 1 }, source.key === 'ai-camera' && { minHeight: 122, backgroundColor: C.navy }]}>
                   <FeatureIcon name={source.icon} tone={source.tone} size={compact ? 40 : 46} />
                   <View style={styles.sourceCardBody}>
-                    <AppText variant="headline" numberOfLines={2}>{source.title}</AppText>
-                    {source.badge && (
-                      <Badge
-                        label={source.badge}
-                        tone={source.tone === 'primary' ? 'primary' : 'neutral'}
-                      />
-                    )}
+                    <AppText variant={source.key === 'ai-camera' ? 'title' : 'headline'} color={source.key === 'ai-camera' ? 'white' : 'ink'} numberOfLines={2}>{source.title}</AppText>
+                    <AppText variant="subhead" color={source.key === 'ai-camera' ? '#DADEF4' : 'inkSecondary'}>{source.description}</AppText>
                   </View>
-                  <View style={styles.tileFooter}>
+                  {(compact || source.key === 'ai-camera') && <View style={styles.tileFooter}>
                     <Ionicons name="arrow-forward" size={17} color={C.primary} />
-                  </View>
+                  </View>}
                 </Card>
               </PressableScale>
             ))}
@@ -473,13 +483,10 @@ export default function ScanScreen({ navigation, route }) {
                 haptic
                 onPress={handleScan}
               />
-              <AppText variant="caption" color="muted" style={styles.busyNote}>
-                {asset.kind === 'image'
-                  ? (asset.mode === 'quick'
-                    ? (busy ? 'READING ON-DEVICE…' : '⚡ HIGH-SPEED LOCAL OCR')
-                    : (busy ? 'SOLVING EQUATION WITH AI…' : 'DEEP MATHEMATICAL OCR & STEP-BY-STEP SOLVER'))
-                  : 'TEXT, MARKDOWN, LATEX + ORIGINAL PAGE PREVIEW FOR PDF/DOCX.'}
-              </AppText>
+              {busy && <View accessibilityLiveRegion="polite" style={{ padding: 12 }}>
+                <Muted>{asset.mode === 'quick' ? 'Reading text on this device...' : 'Processing your upload. Larger documents may take longer.'}</Muted>
+              </View>}
+              {!busy && asset.captureSource === 'camera' && <Button title="Retake photo" variant="secondary" onPress={() => image(true)} />}
             </Card>
           </View>
         )}
@@ -502,7 +509,7 @@ export default function ScanScreen({ navigation, route }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(C => ({
   page: {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
@@ -517,6 +524,7 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxs,
   },
   sourceGrid: {
+    flexDirection: 'row', flexWrap: 'wrap',
     gap: spacing.sm,
   },
   sourceItem: {
@@ -619,4 +627,4 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 12,
   },
-});
+}));

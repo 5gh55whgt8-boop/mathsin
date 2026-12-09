@@ -11,12 +11,20 @@ const router = Router();
 router.use(requireAuth);
 router.get('/stats', async (req, res, next) => {
   try {
-    const [scans, favorites, questions] = await Promise.all([
+    const start = new Date();
+    start.setUTCHours(0, 0, 0, 0);
+    start.setUTCDate(start.getUTCDate() - 6);
+    const [scans, favorites, questions, daily] = await Promise.all([
       Scan.countDocuments({ user: req.user._id }),
       Scan.countDocuments({ user: req.user._id, favorite: true }),
-      Scan.aggregate([{ $match: { user: req.user._id } }, { $project: { count: { $size: '$questions' } } }, { $group: { _id: null, total: { $sum: '$count' } } }])
+      Scan.aggregate([{ $match: { user: req.user._id } }, { $project: { count: { $size: '$questions' } } }, { $group: { _id: null, total: { $sum: '$count' } } }]),
+      Scan.aggregate([{ $match: { user: req.user._id, createdAt: { $gte: start } } }, { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, count: { $sum: 1 } } }])
     ]);
-    res.json({ scans, favorites, questions: questions[0]?.total || 0, plan: req.user.plan, usage: req.user.usage, trial: trialState(req.user), subscription: req.user.subscription });
+    const activity = Array.from({ length: 7 }, (_, i) => {
+      const date = new Date(start.getTime() + i * 86400000).toISOString().slice(0,10);
+      return { date, count: daily.find(day => day._id === date)?.count || 0 };
+    });
+    res.json({ activity, scans, favorites, questions: questions[0]?.total || 0, plan: req.user.plan, usage: req.user.usage, trial: trialState(req.user), subscription: req.user.subscription });
   } catch (e) { next(e); }
 });
 router.patch('/plan/:userId', requireAdmin, async (req, res, next) => {

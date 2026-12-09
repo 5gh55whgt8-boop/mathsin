@@ -1,9 +1,12 @@
+import { useAppearance } from '../theme/appearance';
 import React from 'react';
 import { Platform } from 'react-native';
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown';
-import { C, type } from '../theme';
+import { type } from '../theme';
 
-export default function RichText({ children, style, color = C.ink, selectable = true }) {
+export default function RichText({ children, style, color: foreground, selectable = true }) {
+  const { C } = useAppearance();
+  const color = foreground || C.ink;
   return (
     <EnrichedMarkdownText
       markdown={String(children || '')}

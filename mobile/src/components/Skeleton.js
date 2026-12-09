@@ -1,10 +1,12 @@
+import { useAppearance } from '../theme/appearance';
 import React, { useEffect } from 'react';
 import { View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import Animated, { cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
-import { C, radius, spacing } from '../theme';
+import { radius, spacing } from '../theme';
 
 export default function Skeleton({ lines = 3, height = 18, label = 'Loading content' }) {
+  const { C } = useAppearance();
   const focused = useIsFocused();
   const reduced = useReducedMotion();
   const opacity = useSharedValue(0.7);

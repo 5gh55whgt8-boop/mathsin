@@ -1,11 +1,13 @@
-﻿import React, { useCallback, useRef, useState } from 'react';
+import { useAppearance, themedStyles } from '../theme/appearance';
+import AppearancePicker from '../components/AppearancePicker';
+import React, { useCallback, useRef, useState } from 'react';
 import { Alert, AppState, Linking, Platform, StyleSheet, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { api, API_BASE_URL } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { AppText, Badge, Button, Card, FeatureIcon, Muted, Screen, ScrollScreen, SectionHeader } from '../components/UI';
 import Skeleton from '../components/Skeleton';
-import { C, radius, spacing } from '../theme';
+import { radius, spacing } from '../theme';
 
 function initials(name = '') {
   return (name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join('') || 'ML').toUpperCase();
@@ -23,6 +25,8 @@ function displayPrice(price) {
 }
 
 function Usage({ billing }) {
+  const { C } = useAppearance();
+  const styles = useStyles();
   const trial = billing.trial;
   const ratio = trial.scanLimit > 0 ? Math.min(1, trial.scansUsed / trial.scanLimit) : 0;
   const remaining = trial.expired ? 0 : trial.scansRemaining;
@@ -50,6 +54,7 @@ function Usage({ billing }) {
 }
 
 export default function ProfileScreen() {
+  const styles = useStyles();
   const { user, logout } = useAuth();
   const [billing, setBilling] = useState(null);
   const [failure, setFailure] = useState('');
@@ -173,15 +178,21 @@ export default function ProfileScreen() {
             </View>
             {checkoutState && <Muted accessibilityLiveRegion="polite">{checkoutState}</Muted>}
             {pendingCheckout.current && <Button title="Refresh payment status" onPress={refresh} variant="secondary" />}
-            {!billing.unlimitedAccess && (billing.checkoutEnabled && price
+          </Card>
+          {!billing.unlimitedAccess && <Card style={styles.card}>
+            <AppText variant="section">Upgrade to Pro</AppText>
+            {(billing.checkoutEnabled && price
               ? <>
                 <Muted>{price} for one month · no auto-renewal</Muted>
                 <Button title="Upgrade to Pro" icon="diamond-outline" loading={busy} disabled={busy} onPress={upgrade} />
               </>
               : <Muted>Checkout is currently unavailable.</Muted>)}
-          </Card>
+          </Card>}
           <SectionHeader title="Usage" />
           <Usage billing={billing} />
+        </>}
+        <AppearancePicker />
+        {billing && <>
           <SectionHeader title="Compare plans" />
           <Card style={styles.card}>
             <View style={styles.row}><AppText variant="headline">Free</AppText>{plan === 'Free' && <Badge label="Current" />}</View>
@@ -199,7 +210,7 @@ export default function ProfileScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(C => ({
   scrollContent: { paddingBottom: spacing.huge, gap: spacing.md },
   identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg },
   identityCopy: { flex: 1, alignItems: 'flex-start', gap: spacing.xxs },
@@ -212,4 +223,4 @@ const styles = StyleSheet.create({
   track: { height: 8, borderRadius: radius.full, overflow: 'hidden', backgroundColor: C.surfaceSecondary },
   progress: { height: '100%', borderRadius: radius.full },
   rule: { height: StyleSheet.hairlineWidth, backgroundColor: C.border, marginVertical: spacing.xxs },
-});
+}));

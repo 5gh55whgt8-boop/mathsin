@@ -4,7 +4,7 @@
     "slug": "mathlens-ai",
     "version": "4.1.1",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "icon": "./assets/mathlens-app-icon.png",
     "android": {
       "package": "com.aparaitech.mathlensai",
@@ -36,7 +36,8 @@
           "image": "./assets/mathlens-mark.png",
           "imageWidth": 220,
           "resizeMode": "contain",
-          "backgroundColor": "#FFFFFF"
+          "backgroundColor": "#F5F6FA",
+          "dark": { "backgroundColor": "#0B0F1C" }
         }
       ],
       "expo-dev-client",

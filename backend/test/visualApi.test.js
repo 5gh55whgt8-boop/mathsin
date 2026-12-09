@@ -96,6 +96,16 @@ test('HTTP import/store/reconnect/authenticated preview/edited reconstruction/or
     assert.equal(scan.visual.pageCount, 2);
     assert.deepEqual(scan.visual.assets.map(a => a.blockId), ['p1-b0', 'p2-b0']);
     const id = scan._id;
+    await t.test('Library filters and weekly activity reflect the imported worksheet', async () => {
+      const documents = await (await request('/api/scans?type=' + scan.sourceType + '&sort=name')).json();
+      assert.ok(documents.items.some(item => item._id === id));
+      const images = await (await request('/api/scans?type=image')).json();
+      assert.ok(images.items.every(item => item.sourceType === 'image'));
+      const metrics = await (await request('/api/workspace/stats')).json();
+      assert.equal(metrics.activity.length, 7);
+      assert.equal(metrics.activity.at(-1).date, new Date().toISOString().slice(0, 10));
+      assert.ok(metrics.activity.at(-1).count >= 1);
+    });
     const files = () => mongoose.connection.db.collection('mathlensVisuals.files');
     assert.equal(await files().countDocuments(), 5);
     assert.ok((await files().find({}).toArray()).every(f => f.metadata.owner === String(owner._id)));

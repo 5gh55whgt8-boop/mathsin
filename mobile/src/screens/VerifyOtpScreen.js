@@ -46,10 +46,11 @@ export default function VerifyOtpScreen({ route }) {
 
       <Card style={styles.card}>
         <Input
-          label="6-Digit Verification Code"
+          label="Verification code"
           icon="keypad-outline"
           placeholder="000000"
           keyboardType="number-pad"
+          autoComplete="one-time-code"
           maxLength={6}
           value={code}
           onChangeText={value => setCode(value.replace(/[^0-9]/g, ''))}

@@ -83,42 +83,70 @@ export async function reconstructPdf(scan, readAsset) {
   doc.font(pdfFont(required));
   const usable = 511;
   function space(height) { if (doc.y + height > doc.page.height - 42) doc.addPage(); }
-  function image(data, caption, maxHeight = 570) {
-    const img = doc.openImage(data);
-    const width = Math.min(usable, img.width);
-    const height = Math.min(maxHeight, img.height * width / img.width);
-    const actualWidth = height * img.width / img.height;
-    space(height + 34);
-    const y = doc.y;
-    doc.image(img, 42, y, { width: actualWidth, height });
-    doc.y = y + height + 5;
-    doc.fontSize(8).text(caption, { width: usable });
-    doc.moveDown(0.6);
+  function imageRow(entries, columns, maxHeight) {
+    const gutter = 12;
+    const cellWidth = (usable - gutter * (columns - 1)) / columns;
+    doc.fontSize(8);
+    const cells = entries.map(({ data, caption }) => {
+      const img = doc.openImage(data);
+      const scale = Math.min(1, cellWidth / img.width, maxHeight / img.height);
+      const height = img.height * scale;
+      const captionHeight = doc.heightOfString(caption, { width: cellWidth });
+      return { img, caption, width: img.width * scale, height, total: height + 3 + captionHeight };
+    });
+    const rowHeight = Math.max(...cells.map(cell => cell.total));
+    space(rowHeight);
+    const top = doc.y;
+    cells.forEach((cell, index) => {
+      const left = 42 + index * (cellWidth + gutter);
+      doc.image(cell.img, left, top, { width: cell.width, height: cell.height });
+      doc.text(cell.caption, left, top + cell.height + 3, { width: cellWidth });
+    });
+    doc.x = 42;
+    doc.y = top + rowHeight + 6;
   }
+
+  doc.addPage();
+  doc.fontSize(13).text(readableText(scan.title || 'MathLens AI'), { width: usable });
   for (const page of pages) {
-    doc.addPage();
-    doc.fontSize(9).text(`${readableText(scan.title || 'MathLens AI')} - Source page ${page.number}`);
-    doc.moveDown();
     const pageBlocks = blocks.filter(b => (b.page || 1) === page.number);
+    if (!page.fallback && !pageBlocks.some(b => b.content.length || assets.some(a => a.blockId === b.id))) continue;
+    space(50);
+    doc.y += 6;
+    doc.fontSize(9).text(`Source page ${page.number}`, { width: usable });
+    doc.y += 3;
     for (const block of pageBlocks) {
       for (const item of block.content) {
         if (item.type === 'table') {
           doc.fontSize(10).table({ data: item.rows.map(row => row.map(cell => cell.map(run => run.text).join(''))), maxWidth: usable });
         } else {
           const size = item.type === 'heading' ? Math.max(12, 20 - item.level * 2) : 11;
-          space(size * 3);
-          doc.fontSize(size).text(item.runs.map(run => run.text).join(''), { width: usable, lineGap: 3 });
-          doc.moveDown(0.6);
+          space(size * 1.5);
+          doc.fontSize(size).text(item.runs.map(run => run.text).join(''), { width: usable, lineGap: 1.5 });
+          doc.y += 4;
         }
       }
       const blockAssets = assets.filter(a => a.blockId === block.id);
-      const remaining = doc.page.height - 42 - doc.y;
-      const maxHeight = blockAssets.length > 1
-        ? Math.max(90, Math.min(180, Math.floor(remaining / blockAssets.length) - 34))
-        : 570;
-      for (const asset of blockAssets) image(bytes.get(asset.id), `${asset.kind} - source page ${page.number}`, maxHeight);
+      const columns = blockAssets.length > 1 ? 2 : 1;
+      let maxHeight = 570;
+      if (columns === 2) {
+        const rows = Math.ceil(blockAssets.length / columns);
+        const available = doc.page.height - doc.page.margins.bottom - doc.y;
+        const fit = Math.floor(available / rows) - 20;
+        // Keep a small set together when it fits at a readable size.
+        maxHeight = fit >= 120 ? Math.min(180, fit) : 180;
+      }
+      for (let offset = 0; offset < blockAssets.length; offset += columns) {
+        const row = blockAssets.slice(offset, offset + columns).map(asset => ({
+          data: bytes.get(asset.id), caption: `${asset.kind} - source page ${page.number}`
+        }));
+        imageRow(row, columns, maxHeight);
+      }
     }
-    if (page.fallback) image(bytes.get(`page-${page.number}`), `Layout uncertain: full source page ${page.number} retained with its transcription. Original graphics do not include OCR edits.`);
+    if (page.fallback) imageRow([{
+      data: bytes.get(`page-${page.number}`),
+      caption: `Layout uncertain: full source page ${page.number} retained with its transcription. Original graphics do not include OCR edits.`
+    }], 1, 570);
   }
   doc.end();
   return completed;
